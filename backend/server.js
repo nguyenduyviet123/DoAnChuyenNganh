@@ -11,6 +11,7 @@ const path = require('path');
 require('dotenv').config();
 
 const { getPool } = require('./config/database');
+const { startChatSessionScheduler } = require('./services/chatSessionScheduler');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -122,6 +123,7 @@ app.use((err, req, res, next) => {
 
 // 6. Khởi động Server
 app.listen(PORT, async () => {
+  startChatSessionScheduler();
   console.log(`=======================================================`);
   console.log(`🚀 Fresh Garden Backend API đang chạy tại: http://localhost:${PORT}`);
   console.log(`🔍 Endpoint kiểm tra trạng thái: http://localhost:${PORT}/api/health`);

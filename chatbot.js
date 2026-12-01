@@ -335,7 +335,7 @@ class FreshGardenChatbot {
       this.history = latestSessionRows.map((row) => ({
         sender: row.NguoiGui === 'Khách hàng' ? 'user' : 'bot',
         text: row.NoiDung,
-        time: new Date(row.ThoiGianGui).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        time: this.formatStoredTime(row.ThoiGianGui),
       }));
       this.saveHistory();
       if (this.bodyEl) this.renderHistory();
@@ -427,6 +427,16 @@ class FreshGardenChatbot {
     const h = String(d.getHours()).padStart(2, '0');
     const m = String(d.getMinutes()).padStart(2, '0');
     return `${h}:${m}`;
+  }
+
+  formatStoredTime(value) {
+    // SQL Server DATETIME2 không lưu múi giờ. Giữ nguyên phần giờ SQL trả về,
+    // tránh để trình duyệt hiểu chuỗi ISO là UTC rồi cộng thêm 7 tiếng.
+    const match = String(value || '').match(/[T ](\d{2}):(\d{2})/);
+    if (match) return `${match[1]}:${match[2]}`;
+
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
   }
 
   escapeHtml(str) {
