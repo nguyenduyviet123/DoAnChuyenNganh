@@ -4,7 +4,15 @@ body[data-page] .site-page-header { position: relative; top: auto; z-index: auto
 .page-header-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; }
 .page-header-actions .page-account-link,
 .page-header-actions .page-cart-link { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.page-account-link { border: 1px solid var(--border-soft); }
+.page-account-menu { position: relative; }
+.page-account-link { max-width: 190px; overflow: hidden; border: 1px solid var(--border-soft); background: #fff; color: var(--charcoal); cursor: pointer; text-overflow: ellipsis; }
+.page-account-link:hover { border-color: var(--gold); color: var(--forest); background: var(--gold-pale); }
+.page-account-dropdown { top: calc(100% + 8px); }
+.page-account-summary { display: grid; gap: 3px; padding: 11px 16px; border-bottom: 1px solid var(--border-soft); }
+.page-account-summary strong { overflow: hidden; color: var(--forest); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.page-account-summary small { overflow: hidden; color: var(--gray-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.page-account-dropdown .user-dropdown-item { text-decoration: none; }
+.page-account-dropdown button.user-dropdown-item { border: 0; background: transparent; cursor: pointer; }
 .page-cart-link { background: var(--forest); color: #fff; }
 .page-cart-count { display: inline-grid; min-width: 20px; height: 20px; place-items: center; border-radius: 50%; background: var(--gold); color: var(--forest-dark); font-size: 11px; }
 .page-search-panel { display: none; position: absolute; inset: 100% 0 auto; z-index: 1002; padding: 18px max(24px, calc((100vw - 1240px)/2)); background: #fff; box-shadow: var(--shadow-md); }
@@ -320,7 +328,7 @@ body[data-page] .site-page-header { position: relative; top: auto; z-index: auto
   .store-page-grid { max-height: 440px; }
 }
 @media (max-width: 640px) {
-  .page-header-actions .page-account-link { display: none; }
+  .page-header-actions .page-account-menu { display: none; }
   .page-header-actions .page-cart-link { padding: 8px; }
   .page-header-actions .page-cart-label { display: none; }
   .site-footer-inner { flex-direction: column; }

@@ -19,6 +19,9 @@ router.get('/addresses', orderController.getAddresses);
 // POST /api/orders/addresses (Thêm địa chỉ nhận hàng)
 router.post('/addresses', orderController.addAddress);
 
+// GET /api/orders/available-discounts (Danh sách mã giảm giá còn hiệu lực cho giỏ hàng hiện tại)
+router.get('/available-discounts', orderController.getAvailableDiscounts);
+
 // POST /api/orders/validate-discount (Kiểm tra mã giảm giá)
 router.post('/validate-discount', orderController.validateDiscount);
 
@@ -27,6 +30,9 @@ router.post('/', orderController.createOrder);
 
 // GET /api/orders (Xem lịch sử các đơn hàng của mình)
 router.get('/', orderController.getMyOrders);
+
+// Hủy đơn trong 2 phút đầu kể từ khi đặt
+router.post('/:id/cancel', orderController.cancelMyOrder);
 
 // GET /api/orders/:id (Chi tiết 1 đơn hàng)
 router.get('/:id', orderController.getOrderDetails);

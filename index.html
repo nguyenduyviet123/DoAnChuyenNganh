@@ -947,12 +947,13 @@
             <!-- Rendered by JS -->
           </div>
 
-          <div class="discount-box">
+          <div class="discount-box" id="discount-box">
             <label class="visually-hidden" for="co-discount-code">Mã giảm giá</label>
             <div class="discount-input-row">
-              <input type="text" id="co-discount-code" placeholder="Mã giảm giá" />
+              <input type="text" id="co-discount-code" placeholder="Mã giảm giá" autocomplete="off" aria-autocomplete="list" aria-controls="discount-suggestions" aria-expanded="false" />
               <button type="button" class="btn-apply-code" id="btn-apply-discount">Sử dụng</button>
             </div>
+            <div class="discount-suggestions" id="discount-suggestions" role="listbox" aria-label="Gợi ý mã giảm giá còn hiệu lực" hidden></div>
             <div class="discount-msg" id="discount-msg" aria-live="polite"></div>
           </div>
 

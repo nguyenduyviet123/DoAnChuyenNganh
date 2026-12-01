@@ -128,6 +128,178 @@ exports.addAddress = async (req, res) => {
   }
 };
 
+async function getCustomerCartItemsForCoupon(pool, maKhachHang) {
+  const result = await pool.request().input('maKh', sql.Int, maKhachHang).query(`
+    SELECT
+      sgh.MaSP,
+      sgh.SoLuong,
+      sp.TenSP,
+      sp.DonGia,
+      lc.TenLoai,
+      lcha.TenLoaiCha
+    FROM dbo.GIO_HANG gh
+    JOIN dbo.SP_GH sgh ON sgh.MaGioHang = gh.MaGioHang
+    JOIN dbo.SAN_PHAM sp ON sp.MaSP = sgh.MaSP
+    LEFT JOIN dbo.LOAI_CON lc ON sp.MaLoai = lc.MaLoai
+    LEFT JOIN dbo.LOAI_CHA lcha ON lc.MaLoaiCha = lcha.MaLoaiCha
+    WHERE gh.MaKhachHang = @maKh
+  `);
+  return result.recordset || [];
+}
+
+function itemMatchesCakeType(item, typeKey) {
+  const haystack = `${item.TenLoaiCha || ''} ${item.TenLoai || ''} ${item.TenSP || ''}`.toLocaleLowerCase('vi-VN');
+  if (typeKey === 'banh_kem') {
+    return haystack.includes('bánh kem') || haystack.includes('sinh nhật');
+  }
+  if (typeKey === 'banh_ngot') {
+    return haystack.includes('bánh ngọt') || haystack.includes('tráng miệng') || haystack.includes('bánh tươi ngọt')
+      || haystack.includes('mousse') || haystack.includes('tiramisu') || haystack.includes('chiffon')
+      || haystack.includes('opera') || haystack.includes('madeleine') || haystack.includes('bánh cuộn')
+      || haystack.includes('donut');
+  }
+  if (typeKey === 'banh_mi') {
+    return haystack.includes('bánh mì') || haystack.includes('sandwich') || haystack.includes('croissant')
+      || haystack.includes('burger') || haystack.includes('hotdog') || haystack.includes('pizza');
+  }
+  if (typeKey === 'banh_tuoi') {
+    return haystack.includes('bánh tươi') || haystack.includes('bánh mì');
+  }
+  return true;
+}
+
+function evaluateCouponForCart(coupon, cartItems, subtotal) {
+  const now = new Date();
+  if (!coupon || coupon.TrangThai !== 'Đang áp dụng' || Number(coupon.SoLuong) <= 0) {
+    return { eligible: false, discount: 0, reason: 'Mã giảm giá đã hết lượt hoặc ngừng áp dụng.' };
+  }
+
+  const startDate = new Date(coupon.NgayBatDau);
+  startDate.setHours(0, 0, 0, 0);
+  const endDate = new Date(coupon.NgayKetThuc);
+  endDate.setHours(23, 59, 59, 999);
+  if (now < startDate || now > endDate) {
+    return { eligible: false, discount: 0, reason: 'Mã giảm giá chưa tới thời gian hoặc đã hết hạn.' };
+  }
+
+  const moTaLower = String(coupon.MoTa || '').toLocaleLowerCase('vi-VN');
+  const minMatch = moTaLower.match(/từ\s+([\d.]+)\s*vnđ/);
+  const minOrder = Number(coupon.DonToiThieu ?? (minMatch ? minMatch[1].replace(/\./g, '') : 0));
+  if (subtotal < minOrder) {
+    return {
+      eligible: false,
+      discount: 0,
+      reason: `Đơn hàng cần đạt tối thiểu ${minOrder.toLocaleString('vi-VN')}đ để dùng mã này.`,
+    };
+  }
+
+  // Kiểm tra điều kiện số lượng sản phẩm (ví dụ: "từ 3 sản phẩm")
+  const qtyMatch = moTaLower.match(/từ\s+(\d+)\s+sản phẩm/);
+  if (qtyMatch) {
+    const requiredQty = Number(qtyMatch[1]);
+    const totalQty = cartItems.reduce((sum, item) => sum + Number(item.SoLuong || 0), 0);
+    if (totalQty < requiredQty) {
+      return {
+        eligible: false,
+        discount: 0,
+        reason: `Cần tối thiểu ${requiredQty} sản phẩm trong giỏ hàng (hiện có ${totalQty}).`,
+      };
+    }
+  }
+
+  // Kiểm tra điều kiện loại bánh áp dụng trong mô tả
+  const typeRules = [
+    { key: 'banh_kem', label: 'Bánh kem', regex: /bánh kem/ },
+    { key: 'banh_ngot', label: 'Bánh ngọt', regex: /bánh ngọt/ },
+    { key: 'banh_mi', label: 'Bánh mì', regex: /bánh mì/ },
+    { key: 'banh_tuoi', label: 'Bánh tươi', regex: /bánh tươi/ },
+  ];
+  const requiredTypes = typeRules.filter((rule) => rule.regex.test(moTaLower));
+  if (requiredTypes.length > 0) {
+    const hasMatchingItem = cartItems.some((item) =>
+      requiredTypes.some((rule) => itemMatchesCakeType(item, rule.key))
+    );
+    if (!hasMatchingItem) {
+      return {
+        eligible: false,
+        discount: 0,
+        reason: `Chỉ áp dụng cho đơn có ${requiredTypes.map((r) => r.label).join(' hoặc ')}.`,
+      };
+    }
+  }
+
+  let discount = 0;
+  const pctMatch = moTaLower.match(/giảm\s+(\d+)%/);
+  const amtMatch = moTaLower.match(/giảm\s+([\d.]+)\s*vnđ/);
+  if (coupon.LoaiGiam === 'PHAN_TRAM' || (!coupon.LoaiGiam && pctMatch)) {
+    const pct = Number(coupon.GiaTriGiam ?? (pctMatch ? pctMatch[1] : 0));
+    discount = (subtotal * pct) / 100;
+  } else if (coupon.GiaTriGiam != null || amtMatch) {
+    discount = Number(coupon.GiaTriGiam ?? (amtMatch ? amtMatch[1].replace(/\./g, '') : 0));
+  }
+  if (coupon.GiamToiDa) discount = Math.min(discount, Number(coupon.GiamToiDa));
+  discount = Math.round(Math.min(subtotal, Math.max(0, discount)));
+
+  return { eligible: true, discount, reason: '' };
+}
+
+// LẤY DANH SÁCH MÃ GIẢM GIÁ CÒN HIỆU LỰC CHO GIỎ HÀNG (GET /api/orders/available-discounts)
+exports.getAvailableDiscounts = async (req, res) => {
+  try {
+    const pool = await getPool();
+    const [couponsRes, cartItems] = await Promise.all([
+      pool.request().query(`
+        SELECT
+          MaGiamGia,
+          TenMaGG,
+          MoTa,
+          SoLuong,
+          TrangThai,
+          NgayBatDau,
+          NgayKetThuc
+        FROM dbo.GIAM_GIA
+        WHERE TrangThai = N'Đang áp dụng'
+          AND SoLuong > 0
+          AND CONVERT(date, SYSDATETIME()) BETWEEN NgayBatDau AND NgayKetThuc
+        ORDER BY NgayKetThuc ASC, MaGiamGia ASC
+      `),
+      getCustomerCartItemsForCoupon(pool, req.user.maKhachHang),
+    ]);
+
+    const subtotal = cartItems.reduce((sum, item) => sum + Number(item.DonGia) * Number(item.SoLuong), 0);
+
+    const evaluated = (couponsRes.recordset || []).map((coupon) => {
+      const check = evaluateCouponForCart(coupon, cartItems, subtotal);
+      return {
+        maGiamGia: coupon.MaGiamGia,
+        tenMaGG: coupon.TenMaGG,
+        moTa: coupon.MoTa,
+        soLuong: coupon.SoLuong,
+        ngayBatDau: coupon.NgayBatDau,
+        ngayKetThuc: coupon.NgayKetThuc,
+        eligible: check.eligible,
+        estimatedDiscount: check.discount,
+        reason: check.reason,
+      };
+    })
+      .filter((item) => item.eligible)
+      .sort((a, b) => b.estimatedDiscount - a.estimatedDiscount);
+
+    return res.json({
+      success: true,
+      data: evaluated,
+      message: 'Lấy danh sách mã giảm giá còn hiệu lực thành công',
+    });
+  } catch (err) {
+    console.error('[orderController.getAvailableDiscounts] Lỗi:', err);
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi khi tải danh sách mã giảm giá: ' + err.message,
+    });
+  }
+};
+
 // 3. KIỂM TRA MÃ GIẢM GIÁ (POST /api/orders/validate-discount)
 exports.validateDiscount = async (req, res) => {
   try {
@@ -152,11 +324,7 @@ exports.validateDiscount = async (req, res) => {
           SoLuong, 
           TrangThai, 
           NgayBatDau, 
-          NgayKetThuc,
-          LoaiGiam,
-          GiaTriGiam,
-          DonToiThieu,
-          GiamToiDa
+          NgayKetThuc
         FROM dbo.GIAM_GIA
         WHERE UPPER(TenMaGG) = @code
       `);
@@ -170,43 +338,25 @@ exports.validateDiscount = async (req, res) => {
     }
 
     const coupon = result.recordset[0];
-    const today = new Date();
+    const cartItems = await getCustomerCartItemsForCoupon(pool, req.user.maKhachHang);
+    const subtotal = cartItems.reduce((sum, item) => sum + Number(item.DonGia) * Number(item.SoLuong), 0);
+    const check = evaluateCouponForCart(coupon, cartItems, subtotal);
 
-    if (coupon.TrangThai !== 'Đang áp dụng' || coupon.SoLuong <= 0) {
+    if (!check.eligible) {
       return res.status(400).json({
         success: false,
         data: null,
-        message: 'Mã giảm giá đã hết lượt hoặc đã hết hiệu lực',
+        message: check.reason || 'Mã giảm giá không đủ điều kiện áp dụng',
       });
     }
 
-    const endOfExpiry = new Date(coupon.NgayKetThuc);
-    endOfExpiry.setHours(23, 59, 59, 999);
-    if (today < new Date(coupon.NgayBatDau) || today > endOfExpiry) {
-      return res.status(400).json({
-        success: false,
-        data: null,
-        message: 'Mã giảm giá đã hết hạn sử dụng',
-      });
-    }
-
-    const cart = await pool.request().input('maKh', sql.Int, req.user.maKhachHang).query(`
-      SELECT SUM(sp.DonGia * sgh.SoLuong) AS TamTinh FROM dbo.GIO_HANG gh
-      JOIN dbo.SP_GH sgh ON sgh.MaGioHang=gh.MaGioHang JOIN dbo.SAN_PHAM sp ON sp.MaSP=sgh.MaSP
-      WHERE gh.MaKhachHang=@maKh
-    `);
-    const subtotal = Number(cart.recordset[0]?.TamTinh || 0);
-    if (subtotal < Number(coupon.DonToiThieu || 0)) return res.status(400).json({ success: false, message: `Đơn hàng cần đạt ${Number(coupon.DonToiThieu).toLocaleString('vi-VN')}đ để dùng mã này.` });
-    let discount = coupon.LoaiGiam === 'PHAN_TRAM' ? subtotal * Number(coupon.GiaTriGiam) / 100 : Number(coupon.GiaTriGiam);
-    if (coupon.GiamToiDa) discount = Math.min(discount, Number(coupon.GiamToiDa));
-    discount = Math.min(subtotal, Math.max(0, discount));
     return res.json({
       success: true,
       data: {
         maGiamGia: coupon.MaGiamGia,
         tenMaGG: coupon.TenMaGG,
         moTa: coupon.MoTa,
-        giamGiaTien: Math.round(discount),
+        giamGiaTien: check.discount,
       },
       message: `Áp dụng thành công mã ưu đãi: ${coupon.TenMaGG}`,
     });
@@ -287,14 +437,12 @@ exports.createOrder = async (req, res) => {
 
       // Khóa lượt mã trong giao dịch để tránh hai đơn dùng mất cùng lượt cuối.
       if (maGiamGia) {
-        const couponResult = await new sql.Request(transaction).input('couponId', sql.Int, Number(maGiamGia)).query(`SELECT MaGiamGia,SoLuong,TrangThai,NgayBatDau,NgayKetThuc,LoaiGiam,GiaTriGiam,DonToiThieu,GiamToiDa FROM dbo.GIAM_GIA WITH (UPDLOCK,HOLDLOCK) WHERE MaGiamGia=@couponId`);
+        const couponResult = await new sql.Request(transaction).input('couponId', sql.Int, Number(maGiamGia)).query(`SELECT MaGiamGia,TenMaGG,MoTa,SoLuong,TrangThai,NgayBatDau,NgayKetThuc FROM dbo.GIAM_GIA WITH (UPDLOCK,HOLDLOCK) WHERE MaGiamGia=@couponId`);
         const coupon = couponResult.recordset[0];
-        const now = new Date();
-        if (!coupon || coupon.TrangThai !== 'Đang áp dụng' || Number(coupon.SoLuong) <= 0 || now < new Date(coupon.NgayBatDau) || now > new Date(new Date(coupon.NgayKetThuc).setHours(23,59,59,999))) { const error = new Error('Mã giảm giá không còn hiệu lực hoặc đã hết lượt.'); error.status = 400; throw error; }
-        if (tamTinh < Number(coupon.DonToiThieu || 0)) { const error = new Error('Đơn hàng chưa đạt giá trị tối thiểu của mã giảm giá.'); error.status = 400; throw error; }
-        tienGiam = coupon.LoaiGiam === 'PHAN_TRAM' ? tamTinh * Number(coupon.GiaTriGiam) / 100 : Number(coupon.GiaTriGiam);
-        if (coupon.GiamToiDa) tienGiam = Math.min(tienGiam, Number(coupon.GiamToiDa));
-        tienGiam = Math.min(tamTinh, Math.max(0, tienGiam));
+        const cartItemsForCheck = await getCustomerCartItemsForCoupon(pool, maKhachHang);
+        const check = evaluateCouponForCart(coupon, cartItemsForCheck.length ? cartItemsForCheck : items, tamTinh);
+        if (!check.eligible) { const error = new Error(check.reason || 'Mã giảm giá không còn hiệu lực hoặc không đủ điều kiện.'); error.status = 400; throw error; }
+        tienGiam = check.discount;
         tongTien = Math.max(0, tamTinh - tienGiam);
         await new sql.Request(transaction).input('couponId', sql.Int, Number(maGiamGia)).query('UPDATE dbo.GIAM_GIA SET SoLuong=SoLuong-1 WHERE MaGiamGia=@couponId AND SoLuong>0');
       }
@@ -417,6 +565,8 @@ exports.getMyOrders = async (req, res) => {
           dh.TT_GiaoHang,
           dh.HT_ThanhToan,
           dh.ThoiGianDat,
+          MAX(CASE WHEN dh.TT_GiaoHang = N'Đang xử lý' AND DATEADD(MINUTE, 2, dh.ThoiGianDat) > SYSDATETIME()
+            THEN DATEDIFF(SECOND, SYSDATETIME(), DATEADD(MINUTE, 2, dh.ThoiGianDat)) ELSE 0 END) AS SoGiayHuyConLai,
           dc.DiaChi,
           dc.NguoiNhan,
           dc.SoDT,
@@ -443,6 +593,88 @@ exports.getMyOrders = async (req, res) => {
       data: null,
       message: 'Lỗi khi lấy danh sách đơn hàng: ' + err.message,
     });
+  }
+};
+
+// Khách chỉ được hủy đơn đang xử lý trong vòng 2 phút tính theo giờ máy chủ.
+exports.cancelMyOrder = async (req, res) => {
+  const orderId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(orderId) || orderId < 1) {
+    return res.status(400).json({ success: false, message: 'Mã đơn hàng không hợp lệ.' });
+  }
+
+  let transaction;
+  try {
+    const pool = await getPool();
+    transaction = new sql.Transaction(pool);
+    await transaction.begin();
+    const orderResult = await new sql.Request(transaction)
+      .input('orderId', sql.Int, orderId)
+      .input('customerId', sql.Int, req.user.maKhachHang)
+      .query(`
+        SELECT dh.MaDH, dh.TT_GiaoHang, dh.MaGiamGia, tt.TrangThai AS TrangThaiThanhToan
+        FROM dbo.DON_HANG dh WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.THANH_TOAN tt WITH (UPDLOCK, HOLDLOCK) ON tt.MaDH = dh.MaDH
+        WHERE dh.MaDH = @orderId AND dh.MaKhachHang = @customerId
+      `);
+    const order = orderResult.recordset[0];
+    if (!order) {
+      await transaction.rollback();
+      return res.status(404).json({ success: false, message: 'Không tìm thấy đơn hàng.' });
+    }
+    if (order.TT_GiaoHang !== 'Đang xử lý') {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: 'Đơn hàng không còn ở trạng thái có thể hủy.' });
+    }
+
+    const deadline = await new sql.Request(transaction)
+      .input('orderId', sql.Int, orderId)
+      .query(`SELECT CASE WHEN DATEADD(MINUTE, 2, ThoiGianDat) > SYSDATETIME()
+        THEN 1 ELSE 0 END AS ConHan FROM dbo.DON_HANG WHERE MaDH = @orderId`);
+    if (!deadline.recordset[0]?.ConHan) {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: 'Đã quá 2 phút, đơn hàng không thể hủy.' });
+    }
+    if (order.TrangThaiThanhToan === 'Đã thanh toán' || order.TrangThaiThanhToan === 'Đã hoàn tiền') {
+      await transaction.rollback();
+      return res.status(409).json({ success: false, message: 'Đơn đã có giao dịch thanh toán; vui lòng liên hệ cửa hàng để được hỗ trợ.' });
+    }
+
+    const items = await new sql.Request(transaction)
+      .input('orderId', sql.Int, orderId)
+      .query('SELECT MaSP, SoLuong FROM dbo.DH_SP WHERE MaDH = @orderId');
+    for (const item of items.recordset) {
+      await new sql.Request(transaction)
+        .input('productId', sql.Int, item.MaSP)
+        .input('quantity', sql.Int, item.SoLuong)
+        .query(`
+          DECLARE @store INT = (SELECT TOP 1 MaCuaHang FROM dbo.CUA_HANG ORDER BY MaCuaHang);
+          IF @store IS NOT NULL AND EXISTS (
+            SELECT 1 FROM dbo.CUAHANG_SANPHAM WITH (UPDLOCK, HOLDLOCK) WHERE MaCuaHang = @store AND MaSP = @productId
+          )
+            UPDATE dbo.CUAHANG_SANPHAM SET SoLuongCo = SoLuongCo + @quantity WHERE MaCuaHang = @store AND MaSP = @productId;
+          ELSE IF @store IS NOT NULL
+            INSERT INTO dbo.CUAHANG_SANPHAM (MaCuaHang, MaSP, SoLuongCo) VALUES (@store, @productId, @quantity);
+        `);
+    }
+    if (order.MaGiamGia) {
+      await new sql.Request(transaction)
+        .input('couponId', sql.Int, order.MaGiamGia)
+        .query('UPDATE dbo.GIAM_GIA SET SoLuong = SoLuong + 1 WHERE MaGiamGia = @couponId');
+    }
+    await new sql.Request(transaction)
+      .input('orderId', sql.Int, orderId)
+      .query("UPDATE dbo.DON_HANG SET TT_GiaoHang = N'Đã hủy' WHERE MaDH = @orderId");
+    await new sql.Request(transaction)
+      .input('orderId', sql.Int, orderId)
+      .query("UPDATE dbo.THANH_TOAN SET TrangThai = N'Đã hủy' WHERE MaDH = @orderId AND TrangThai <> N'Đã thanh toán'");
+
+    await transaction.commit();
+    return res.json({ success: true, message: 'Đã hủy đơn hàng thành công.' });
+  } catch (err) {
+    try { await transaction?.rollback(); } catch (_) {}
+    console.error('[orderController.cancelMyOrder] Lỗi:', err);
+    return res.status(500).json({ success: false, message: 'Không thể hủy đơn hàng lúc này.' });
   }
 };
 

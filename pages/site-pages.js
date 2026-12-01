@@ -12,10 +12,21 @@ function isStoredAdmin() {
   catch { return false; }
 }
 
+function getStoredAccount() {
+  if (!localStorage.getItem('fg_token')) return null;
+  try { return JSON.parse(localStorage.getItem('fg_user') || 'null'); }
+  catch { return null; }
+}
+
 function renderSiteChrome() {
   const page = document.body.dataset.page;
   const searchQuery = page === 'products' ? new URLSearchParams(location.search).get('q') || '' : '';
   const adminEntry = isStoredAdmin() ? '<a class="admin-entry-link" href="admin.html">Quản trị</a>' : '';
+  const account = getStoredAccount();
+  const accountName = account ? esc(account.fullName || account.username || 'Tài khoản') : 'Tài khoản';
+  const accountMenu = account
+    ? `<div class="page-account-dropdown user-dropdown" id="page-account-dropdown"><div class="page-account-summary"><strong>${accountName}</strong><small>${esc(account.email || '')}</small></div><a class="user-dropdown-item" href="../index.html?account=orders"><span>📦</span> Đơn hàng của tôi</a><button type="button" class="user-dropdown-item danger" id="page-account-logout"><span>🚪</span> Đăng xuất</button></div>`
+    : `<div class="page-account-dropdown user-dropdown" id="page-account-dropdown"><a class="user-dropdown-item" href="login.html"><span>🔑</span> Đăng nhập</a><a class="user-dropdown-item" href="register.html"><span>📝</span> Đăng ký tài khoản</a></div>`;
   $('#site-header').innerHTML = `
     <header class="header site-page-header" id="site-page-header">
       <div class="header-inner container">
@@ -35,7 +46,7 @@ function renderSiteChrome() {
         <div class="page-header-actions">
           ${adminEntry}
           <button type="button" class="btn-icon" id="page-search-toggle" aria-label="Tìm kiếm sản phẩm" aria-expanded="false" aria-controls="page-search-panel"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.4-4.4"/></svg></button>
-          <a class="page-account-link" href="login.html" aria-label="Đăng nhập">Tài khoản</a>
+          <div class="page-account-menu"><button type="button" class="page-account-link" id="page-account-toggle" aria-label="Tài khoản khách hàng" aria-expanded="false" aria-controls="page-account-dropdown">${accountName}</button>${accountMenu}</div>
           <a class="page-cart-link" href="cart.html" aria-label="Giỏ hàng"><span aria-hidden="true">▢</span><span class="page-cart-label">Giỏ hàng</span><span id="page-cart-count" class="page-cart-count">0</span></a>
           <button type="button" class="hamburger" id="page-hamburger" aria-label="Mở menu" aria-expanded="false" aria-controls="page-mobile-drawer"><span></span><span></span><span></span></button>
         </div>
@@ -44,7 +55,7 @@ function renderSiteChrome() {
     </header>
     <div class="mobile-drawer" id="page-mobile-drawer" aria-hidden="true" inert>
       <div class="drawer-header"><img class="logo-image drawer-logo-image" src="../assets/fresh-garden-logo.png" alt="Fresh Garden — Bánh ngọt, trao yêu thương" width="120" height="80"/><div class="logo-text"><span class="logo-brand">FRESH GARDEN</span><span class="logo-tagline">BOULANGERIE &amp; PÂTISSERIE</span></div><button type="button" class="drawer-close" id="page-drawer-close" aria-label="Đóng menu">✕</button></div>
-      <nav class="drawer-nav"><a class="${page === 'about' ? 'drawer-highlight' : ''}" href="about.html">Giới thiệu</a><a href="products.html">Sản phẩm</a><button class="drawer-menu-toggle" type="button" id="page-mobile-products-toggle" aria-expanded="false" aria-controls="page-mobile-categories"><span>Danh mục bánh</span><span aria-hidden="true">⌄</span></button><div class="drawer-subnav" id="page-mobile-categories"><a href="products.html">Tất cả sản phẩm</a><div class="drawer-category-groups" id="page-mobile-category-groups"></div></div><a class="${page === 'contact' ? 'drawer-highlight' : ''}" href="contact.html">Danh sách cửa hàng</a><a href="news.html">Tin tức</a><a class="${page === 'promotions' ? 'drawer-highlight' : ''}" href="promotions.html">Tin khuyến mãi</a><a href="register.html">Đăng ký thành viên</a><a href="login.html">Tài khoản / Đăng nhập</a><a href="cart.html">Giỏ hàng</a>${adminEntry}</nav>
+      <nav class="drawer-nav"><a class="${page === 'about' ? 'drawer-highlight' : ''}" href="about.html">Giới thiệu</a><a href="products.html">Sản phẩm</a><button class="drawer-menu-toggle" type="button" id="page-mobile-products-toggle" aria-expanded="false" aria-controls="page-mobile-categories"><span>Danh mục bánh</span><span aria-hidden="true">⌄</span></button><div class="drawer-subnav" id="page-mobile-categories"><a href="products.html">Tất cả sản phẩm</a><div class="drawer-category-groups" id="page-mobile-category-groups"></div></div><a class="${page === 'contact' ? 'drawer-highlight' : ''}" href="contact.html">Danh sách cửa hàng</a><a href="news.html">Tin tức</a><a class="${page === 'promotions' ? 'drawer-highlight' : ''}" href="promotions.html">Tin khuyến mãi</a><a href="register.html">Đăng ký thành viên</a><a href="${account ? '../index.html?account=orders' : 'login.html'}">${accountName}</a><a href="cart.html">Giỏ hàng</a>${adminEntry}</nav>
     </div><div class="drawer-overlay" id="page-drawer-overlay"></div>`;
 
   $('#site-footer').innerHTML = `
@@ -666,6 +677,25 @@ async function loadProductDetailPage() {
 }
 function bindPageHeader() {
   const newsToggle = $('#page-news-toggle');
+  const accountToggle = $('#page-account-toggle');
+  const accountDropdown = $('#page-account-dropdown');
+  accountToggle?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = !accountDropdown.classList.contains('show');
+    accountDropdown.classList.toggle('show', open);
+    accountToggle.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (event) => {
+    if (accountDropdown && !accountDropdown.contains(event.target) && !accountToggle?.contains(event.target)) {
+      accountDropdown.classList.remove('show');
+      accountToggle?.setAttribute('aria-expanded', 'false');
+    }
+  });
+  $('#page-account-logout')?.addEventListener('click', () => {
+    localStorage.removeItem('fg_token');
+    localStorage.removeItem('fg_user');
+    location.href = 'login.html';
+  });
   const newsMenu = $('#page-news-toggle')?.closest('.nav-news-menu');
   let newsCloseTimer;
   const setNewsOpen = (open) => { clearTimeout(newsCloseTimer); newsMenu?.classList.toggle('is-open', open); newsToggle?.setAttribute('aria-expanded', String(open)); };
