@@ -522,7 +522,9 @@ class FreshGardenChatbot {
     } catch (err) {
       console.warn('Lỗi kết nối chatbot:', err);
       this.hideTypingIndicator();
-      this.appendBotMessage(AI_UNAVAILABLE_REPLY);
+      this.appendBotMessage( // thong báo lỗi vượt quá số lần request trong 1 phút.
+        err.status === 429 ? err.message : AI_UNAVAILABLE_REPLY
+      );
     }
   }
 
@@ -556,12 +558,16 @@ class FreshGardenChatbot {
       headers: headers,
       body: JSON.stringify(payload),
     });
+    // Nếu backend trả về lỗi vượt quá 20 lần request trong 1 phút
+    const resData = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      throw new Error(`Backend API trả mã lỗi: ${res.status}`);
+      const error = new Error(
+        resData.message || `Backend API trả mã lỗi: ${res.status}`
+      );
+      error.status = res.status;
+      throw error;
     }
-
-    const resData = await res.json();
     if (!resData.success && !resData.data?.reply) {
       throw new Error(resData.message || `Backend API trả mã lỗi: ${res.status}`);
     }
