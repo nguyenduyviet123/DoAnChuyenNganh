@@ -1,6 +1,6 @@
 # Phân tích ChatBot AI hiện có của Fresh Garden
 
-> Tài liệu này được lập bằng cách đọc mã nguồn trong workspace. Không có mã nguồn hay cấu hình hệ thống nào được chỉnh sửa. Nội dung mô tả những gì mã hiện tại thể hiện; các giá trị chính sách viết sẵn trong code không được xác nhận là chính sách đang áp dụng ngoài đời.
+> Tài liệu này mô tả mã hiện tại trong workspace. Các phần “Cập nhật gần đây” ghi lại những thay đổi chatbot đã thực hiện trong các lượt làm việc gần đây. Nội dung chính sách viết sẵn trong code chỉ phản ánh chương trình, không xác nhận đó là chính sách đang áp dụng ngoài đời.
 
 ## 1. Tóm tắt nhanh
 
@@ -208,3 +208,96 @@ Fallback là câu trả lời mẫu theo từ khóa, không xác thực giá/t�
 ## 11. Kết luận
 
 ChatBot hiện có kiến trúc frontend/backend tương đối rõ: widget xử lý tương tác, Express bảo vệ endpoint và điều phối, dịch vụ AI làm truy xuất SQL + gọi Gemini, controller quản lý câu trả lời và lịch sử. Chức năng dữ liệu động rõ nhất là tư vấn sản phẩm/giá/tồn kho dựa trên SQL. FAQ chính sách và dự phòng vẫn dựa vào văn bản cố định. Khi đánh giá độ đúng của một câu trả lời, cần biết nó thuộc nhánh Gemini có ngữ cảnh SQL, FAQ cố định hay local fallback.
+
+## 12. Các cập nhật gần đây về chatbot
+
+Các thay đổi dưới đây đã được thực hiện trong mã nguồn, không chỉ là đề xuất:
+
+| Thay đổi | Nơi sửa | Kết quả |
+| --- | --- | --- |
+| Tự kết thúc phiên chat không hoạt động | `backend/services/chatSessionScheduler.js`, được gọi từ `backend/server.js` | Khi backend khởi động, tác vụ chạy một lần rồi kiểm tra mỗi phút. Phiên có trạng thái `Đang hoạt động` và không có tin nhắn mới ít nhất 30 phút được đặt `TrangThai = N'Đã kết thúc'` và `ThoiGianKetThuc = SYSDATETIME()`. Mốc hoạt động là `MAX(TIN_NHAN_CHAT.ThoiGianGui)`; nếu chưa có tin nhắn thì dùng `PHIEN_CHAT.ThoiGianBatDau`. |
+| Hiển thị giờ đúng theo giờ lưu trong SQL | `chatbot.js`, phương thức `formatStoredTime()` được dùng khi khôi phục lịch sử | Trước đây trình duyệt chuyển chuỗi thời gian API thành `Date` rồi hiển thị theo múi giờ máy, khiến giờ trong SQL như 22:16 có thể thành 05:16 hôm sau. Giờ lịch sử giữ phần giờ/phút trong giá trị SQL trả về. Tin mới trong tab vẫn lấy giờ từ đồng hồ trình duyệt. |
+
+### Hành vi cần nhớ về tác vụ phiên
+
+- Tác vụ không đóng phiên chỉ vì người dùng đóng cửa sổ chat, đăng xuất hay tắt trình duyệt. Nó đóng dựa trên thời gian không có tin nhắn.
+- Tác vụ chạy trong tiến trình backend. Nếu backend tắt, lịch kiểm tra cũng dừng; khi backend chạy lại, nó kiểm tra ngay và cập nhật phiên đã quá hạn.
+- Vì tác vụ kiểm tra mỗi phút, phiên thường được đóng sau khi đủ 30 phút và ở lượt kiểm tra kế tiếp; thời điểm kết thúc là lúc SQL chạy câu cập nhật, không phải thời điểm chính xác tin nhắn cuối + 30 phút.
+- Tác vụ chỉ quản lý các phiên được ghi trong SQL. Khách vãng lai hiện không có phiên SQL để tác vụ đóng.
+- Phần hiển thị giờ giả định giờ trong `DATETIME2` của SQL là giờ muốn cho người dùng xem. `DATETIME2` không tự lưu múi giờ; môi trường triển khai nên thống nhất giờ SQL, backend và trình duyệt để tránh lệch giữa các máy.
+
+## 13. Học chức năng để tự giải thích
+
+### 13.1 Hình dung hệ thống bằng bốn vai trò
+
+1. **Giao diện (`chatbot.js`, `chatbot.css`)** là nơi khách nhập câu hỏi, xem FAQ và nhận bubble trả lời. JavaScript không tự truy cập SQL Server; nó gửi HTTP request tới backend.
+2. **Router (`backend/routes/chat.js`)** là cửa vào API. Nó áp dụng giới hạn request, xác thực tùy chọn cho gửi tin và xác thực bắt buộc khi xem lịch sử.
+3. **Controller (`backend/controllers/chatController.js`)** là điều phối viên: kiểm tra dữ liệu, chọn FAQ hay AI, gọi dịch vụ trả lời, lưu lịch sử nếu đủ điều kiện rồi trả JSON về giao diện.
+4. **Dịch vụ (`backend/services/aiService.js`) và SQL Server** cung cấp dữ liệu sản phẩm/tồn kho cho câu trả lời tự do; Gemini giúp diễn đạt câu trả lời. SQL Server cũng lưu lịch sử chat của khách đã đăng nhập.
+
+Cách nhớ ngắn: **giao diện nhận câu hỏi → API kiểm tra và điều phối → dữ liệu/AI tạo câu trả lời → controller lưu nếu đăng nhập → giao diện hiển thị**.
+
+### 13.2 Điều gì xảy ra khi khách gửi một tin?
+
+1. `chatbot.js` thêm câu khách vào giao diện và gửi `message`, tối đa sáu mục lịch sử gần nhất, và `faqId` nếu khách bấm câu hỏi gợi ý. Nếu có token đăng nhập, token được gửi trong header `Authorization`.
+2. `chatRateLimiter` giới hạn tối đa 20 request mỗi IP trong một cửa sổ 60 giây. Đây là giới hạn trong bộ nhớ của một tiến trình Node.
+3. `optionalAuth` cho phép cả khách chưa đăng nhập gửi câu hỏi. Token hợp lệ giúp backend nhận diện tài khoản; không có token thì vẫn tiếp tục như khách vãng lai.
+4. `sendMessage()` từ chối câu rỗng hoặc dài hơn 500 ký tự. Nếu câu khớp FAQ đã biết, backend dùng nhánh FAQ. Nếu không, backend gọi `generateBotReply()`.
+5. Nhánh AI có thể đọc sản phẩm, giá và tồn kho từ SQL, lọc thông tin cá nhân trong nội dung chuyển cho AI, rồi gọi Gemini để tạo câu chữ. Nếu có sự cố, các lớp fallback có thể trả lời theo mẫu.
+6. Nếu có tài khoản, controller tìm phiên đang hoạt động của khách; không có thì tạo phiên. Câu của khách và câu trả lời bot được ghi vào `TIN_NHAN_CHAT` trong cùng transaction. Nếu là khách vãng lai, câu trả lời vẫn được trả nhưng không tạo phiên hoặc tin nhắn trong SQL.
+7. API gửi JSON về trình duyệt; giao diện hiển thị câu trả lời và lưu bản tạm của lịch sử trong `sessionStorage`.
+
+### 13.3 “Phiên chat” khác “cửa sổ chat” như thế nào?
+
+- **Cửa sổ chat** là phần giao diện có nút mở/đóng. Đóng cửa sổ chỉ ẩn widget; nó không trực tiếp đổi trạng thái bản ghi SQL.
+- **Phiên chat** là bản ghi trong `PHIEN_CHAT`, gắn với khách đã đăng nhập. Bảng này có mã phiên, mã khách, thời gian bắt đầu, thời gian kết thúc và trạng thái.
+- **Tin nhắn** là từng dòng trong `TIN_NHAN_CHAT`, gắn với `MaPhien`. Với mỗi lần gửi thành công của tài khoản, code hiện lưu hai dòng: tin khách và phản hồi chatbot.
+- Việc bắt đầu ghi phiên hiện gắn với tin nhắn đầu tiên được lưu, không phải thao tác mở widget. Phiên khách vãng lai chỉ nằm ở trạng thái phía trình duyệt, không được lưu vào hai bảng chat.
+
+### 13.4 Phiên được tạo, dùng lại và kết thúc ra sao?
+
+```text
+Tài khoản gửi tin
+       │
+       ├─ có phiên SQL đang hoạt động ──> lưu cặp tin nhắn vào phiên đó
+       │
+       └─ chưa có phiên đang hoạt động ──> tạo PHIEN_CHAT rồi lưu cặp tin nhắn
+
+Không có tin nhắn mới đủ 30 phút
+       └─ tác vụ định kỳ đặt trạng thái Đã kết thúc và ghi ThoiGianKetThuc
+```
+
+Điểm quan trọng: logic gửi tin hiện chọn phiên theo trạng thái đang hoạt động. Tác vụ nền là phần mới thêm để chuyển phiên cũ sang trạng thái kết thúc sau thời gian không hoạt động; nó không dựa vào nút “đóng chat”. Khi người dùng quay lại sau khi phiên đã kết thúc, lần gửi tiếp theo sẽ không tìm thấy phiên đang hoạt động và luồng hiện có sẽ tạo phiên khác.
+
+### 13.5 Ba câu hỏi thường gặp khi trình bày
+
+**“Chatbot có phải lúc nào cũng dùng AI không?”**  
+Không. Năm nhóm FAQ đã biết có thể trả lời theo hàm riêng; một số FAQ lấy menu/giá từ SQL, còn nội dung khuyến mãi/giao hàng/đặt bánh trong code là văn bản cố định. Câu hỏi tự do mới thường đi qua dịch vụ Gemini. Khi AI lỗi, hệ thống có thể dùng fallback.
+
+**“Khách có được lưu lịch sử không?”**  
+Khách vãng lai vẫn chat được nhưng không lưu lịch sử vào SQL. Tài khoản đăng nhập được lưu lịch sử trong `PHIEN_CHAT` và `TIN_NHAN_CHAT`; endpoint xem lịch sử yêu cầu JWT. Trình duyệt còn giữ bản tạm trong `sessionStorage` của tab.
+
+**“Phiên kết thúc chính xác lúc nào?”**  
+Khi tin nhắn cuối đã cũ ít nhất 30 phút, tác vụ sẽ kết thúc phiên ở lần chạy kế tiếp. Tác vụ kiểm tra mỗi phút và chạy khi backend đang hoạt động; lúc backend tắt thì không chạy, nhưng khi khởi động lại sẽ kiểm tra ngay.
+
+**“Tại sao giờ trong lịch sử khác giờ ở SQL?”**  
+SQL `DATETIME2` không mang thông tin múi giờ. Trước đây JavaScript chuyển nó thành thời điểm rồi định dạng theo múi giờ trình duyệt, có thể cộng thêm bảy tiếng. `formatStoredTime()` hiện giữ phần giờ/phút từ giá trị SQL API trả về. Cách này phù hợp khi đồng hồ SQL đang lưu giờ địa phương mong muốn; nếu server lưu UTC thì nên chuẩn hóa quy ước UTC và chuyển sang giờ Việt Nam ở giao diện.
+
+### 13.6 Bài nói mẫu khoảng một phút
+
+> “Chatbot Fresh Garden là widget JavaScript ở giao diện, gửi câu hỏi đến API Node.js. Backend kiểm tra câu hỏi, giới hạn tần suất và nhận diện tài khoản nếu khách đăng nhập. Với câu hỏi FAQ, hệ thống có thể trả lời theo kịch bản; với câu hỏi tự do, dịch vụ AI lấy dữ liệu sản phẩm liên quan từ SQL rồi nhờ Gemini diễn đạt. Khách đăng nhập có lịch sử được lưu trong SQL theo từng phiên; khách vãng lai vẫn sử dụng được nhưng lịch sử không lưu ở cơ sở dữ liệu. Gần đây hệ thống được bổ sung tác vụ kiểm tra mỗi phút để kết thúc phiên đăng nhập đã không có tin nhắn trong 30 phút, và sửa phần hiển thị giờ lịch sử để không bị trình duyệt cộng thêm bảy tiếng. Đóng cửa sổ chat không đồng nghĩa kết thúc phiên; phiên được kết thúc bởi tác vụ nền.”
+
+### 13.7 Sơ đồ ghi nhớ
+
+```text
+Khách → chatbot.js → POST /api/chat → routes/chat.js → chatController.js
+                                                   ├─ FAQ → câu trả lời theo hàm FAQ
+                                                   └─ câu tự do → aiService → SQL + Gemini
+                                                              ↓
+Tài khoản đăng nhập → PHIEN_CHAT + TIN_NHAN_CHAT ← phản hồi bot
+Khách vãng lai ────────────────────────────────→ không lưu SQL
+
+Scheduler (backend chạy)
+  └─ mỗi phút: phiên đang hoạt động + tin cuối cũ ≥ 30 phút
+       → TrangThai = Đã kết thúc, ghi ThoiGianKetThuc
+```
