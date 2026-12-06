@@ -23,11 +23,48 @@ const positiveMoney = (value, name = 'Giá') => {
 exports.getSummary = async (req, res) => {
   try {
     const pool = await getPool();
-    const [totals, daily] = await Promise.all([
-      pool.query(`SELECT (SELECT COUNT(*) FROM dbo.SAN_PHAM) AS TongSanPham,(SELECT COUNT(*) FROM dbo.KHACH_HANG kh WHERE NOT EXISTS (SELECT 1 FROM dbo.TAI_KHOAN tk WHERE tk.MaKhachHang=kh.MaKhachHang AND tk.VaiTro=N'QuanTri')) AS TongKhachHang,(SELECT COUNT(*) FROM dbo.DON_HANG) AS TongDonHang,(SELECT COUNT(*) FROM dbo.DON_HANG WHERE TT_GiaoHang IN (N'Đang xử lý',N'Chờ xác nhận')) AS DonChoXuLy,(SELECT ISNULL(SUM(TongTien),0) FROM dbo.DON_HANG WHERE ThoiGianDat >= DATEADD(day,-30,SYSDATETIME()) AND TT_GiaoHang <> N'Đã hủy') AS DoanhThu30Ngay`),
-      pool.query(`SELECT TOP 14 CONVERT(date,ThoiGianDat) AS Ngay, SUM(TongTien) AS DoanhThu FROM dbo.DON_HANG WHERE ThoiGianDat >= DATEADD(day,-13,CONVERT(date,SYSDATETIME())) AND TT_GiaoHang <> N'Đã hủy' GROUP BY CONVERT(date,ThoiGianDat) ORDER BY Ngay`),
+    const rawMonth = String(req.query.month || '').trim();
+    const now = new Date();
+    const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const selectedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : defaultMonth;
+    const [yearNum, monthNum] = selectedMonth.split('-').map(Number);
+    const startDate = new Date(yearNum, monthNum - 1, 1);
+    const endDate = new Date(yearNum, monthNum, 1);
+
+    const [totals, daily, statusBreakdown] = await Promise.all([
+      pool.request()
+        .input('startDate', sql.DateTime2, startDate)
+        .input('endDate', sql.DateTime2, endDate)
+        .query(`SELECT
+          (SELECT COUNT(*) FROM dbo.SAN_PHAM) AS TongSanPham,
+          (SELECT COUNT(*) FROM dbo.KHACH_HANG kh WHERE NOT EXISTS (SELECT 1 FROM dbo.TAI_KHOAN tk WHERE tk.MaKhachHang=kh.MaKhachHang AND tk.VaiTro=N'QuanTri')) AS TongKhachHang,
+          (SELECT COUNT(*) FROM dbo.DON_HANG) AS TongDonHang,
+          (SELECT COUNT(*) FROM dbo.DON_HANG WHERE TT_GiaoHang IN (N'Đang xử lý',N'Chờ xác nhận')) AS DonChoXuLy,
+          (SELECT ISNULL(SUM(TongTien),0) FROM dbo.DON_HANG WHERE ThoiGianDat >= DATEADD(day,-30,SYSDATETIME()) AND TT_GiaoHang <> N'Đã hủy') AS DoanhThu30Ngay,
+          (SELECT ISNULL(SUM(TongTien),0) FROM dbo.DON_HANG WHERE ThoiGianDat >= @startDate AND ThoiGianDat < @endDate AND ThoiGianDat <= SYSDATETIME() AND TT_GiaoHang <> N'Đã hủy') AS DoanhThuThang`),
+      pool.request()
+        .input('startDate', sql.DateTime2, startDate)
+        .input('endDate', sql.DateTime2, endDate)
+        .query(`SELECT CONVERT(date,ThoiGianDat) AS Ngay, SUM(TongTien) AS DoanhThu
+          FROM dbo.DON_HANG
+          WHERE ThoiGianDat >= @startDate
+            AND ThoiGianDat < @endDate
+            AND ThoiGianDat <= SYSDATETIME()
+            AND TT_GiaoHang <> N'Đã hủy'
+          GROUP BY CONVERT(date,ThoiGianDat)
+          ORDER BY Ngay`),
+      pool.request()
+        .input('startDate', sql.DateTime2, startDate)
+        .input('endDate', sql.DateTime2, endDate)
+        .query(`SELECT TT_GiaoHang AS TrangThai, COUNT(*) AS SoLuong
+          FROM dbo.DON_HANG
+          WHERE ThoiGianDat >= @startDate
+            AND ThoiGianDat < @endDate
+            AND ThoiGianDat <= SYSDATETIME()
+          GROUP BY TT_GiaoHang
+          ORDER BY SoLuong DESC`),
     ]);
-    res.json({ success: true, data: { ...totals.recordset[0], doanhThuTheoNgay: daily.recordset } });
+    res.json({ success: true, data: { ...totals.recordset[0], selectedMonth, doanhThuTheoNgay: daily.recordset, coCauDonHang: statusBreakdown.recordset } });
   } catch (error) { fail(res, error, 'getSummary'); }
 };
 exports.listErrors = async (req, res) => {
@@ -48,6 +85,17 @@ exports.listProducts = async (req, res) => {
   } catch (error) { fail(res, error, 'listProducts'); }
 };
 
+exports.listProductImages = async (req, res) => {
+  try {
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId < 1) { const error = new Error('Mã sản phẩm không hợp lệ.'); error.status = 400; throw error; }
+    const pool = await getPool();
+    const result = await pool.request().input('id', sql.Int, productId)
+      .query('SELECT DuongDan FROM dbo.ANH WHERE MaSP=@id ORDER BY MaAnh');
+    res.json({ success: true, data: result.recordset.map((image) => image.DuongDan) });
+  } catch (error) { fail(res, error, 'listProductImages'); }
+};
+
 exports.saveProduct = async (req, res) => {
   try {
     const id = req.params.id ? Number(req.params.id) : null;
@@ -58,7 +106,9 @@ exports.saveProduct = async (req, res) => {
     const price = positiveMoney(donGia);
     const hasStockInput = tonKho !== undefined && tonKho !== null && String(tonKho).trim() !== '';
     const stock = hasStockInput ? Math.max(0, Math.floor(Number(tonKho) || 0)) : (id ? null : 100);
-    const image = String(hinhAnh || '').trim().slice(0, 500);
+    const images = [...new Set((Array.isArray(hinhAnh) ? hinhAnh : String(hinhAnh || '').split('|'))
+      .map((image) => String(image || '').trim()).filter(Boolean))];
+    if (images.some((image) => image.length > 500)) { const error = new Error('Đường dẫn ảnh tối đa 500 ký tự.'); error.status = 400; throw error; }
     const pool = await getPool();
     const category = await pool.request().input('id', sql.Int, categoryId).query('SELECT MaLoai FROM dbo.LOAI_CON WHERE MaLoai=@id');
     if (!category.recordset.length) { const error = new Error('Danh mục không tồn tại.'); error.status = 400; throw error; }
@@ -71,12 +121,25 @@ exports.saveProduct = async (req, res) => {
       ` : `
         INSERT INTO dbo.SAN_PHAM(MaSP,MaLoai,TenSP,DonGia,DonViTinh,MoTa,KhoiLuong,KichThuoc) VALUES(@id,@category,@name,@price,@unit,@description,@weight,@size)
       `);
-    if (image) {
-      const imageId = await nextId(pool, 'ANH', 'MaAnh');
-      await pool.request().input('imageId', sql.Int, imageId).input('id', sql.Int, productId).input('url', sql.NVarChar(500), image).query(`
-        IF EXISTS(SELECT 1 FROM dbo.ANH WHERE MaSP=@id) UPDATE dbo.ANH SET DuongDan=@url WHERE MaAnh=(SELECT MIN(MaAnh) FROM dbo.ANH WHERE MaSP=@id)
-        ELSE INSERT INTO dbo.ANH(MaAnh,MaSP,DuongDan) VALUES(@imageId,@id,@url)
-      `);
+    const currentImages = await pool.request().input('id', sql.Int, productId)
+      .query('SELECT MaAnh FROM dbo.ANH WHERE MaSP=@id ORDER BY MaAnh');
+    for (let index = 0; index < images.length; index += 1) {
+      const request = pool.request().input('id', sql.Int, productId).input('url', sql.NVarChar(500), images[index]);
+      if (currentImages.recordset[index]) {
+        await request.input('imageId', sql.Int, currentImages.recordset[index].MaAnh)
+          .query('UPDATE dbo.ANH SET DuongDan=@url WHERE MaAnh=@imageId AND MaSP=@id');
+      } else {
+        const imageId = await nextId(pool, 'ANH', 'MaAnh');
+        await request.input('imageId', sql.Int, imageId)
+          .query('INSERT INTO dbo.ANH(MaAnh,MaSP,DuongDan) VALUES(@imageId,@id,@url)');
+      }
+    }
+    if (currentImages.recordset.length > images.length) {
+      const removeIds = currentImages.recordset.slice(images.length).map((image) => image.MaAnh);
+      for (const imageId of removeIds) {
+        await pool.request().input('id', sql.Int, productId).input('imageId', sql.Int, imageId)
+          .query('DELETE FROM dbo.ANH WHERE MaAnh=@imageId AND MaSP=@id');
+      }
     }
     // Form nhập tồn tổng; giữ phân bổ hiện tại giữa các chi nhánh và chỉ điều chỉnh phần chênh lệch.
     const stores = await pool.query('SELECT MaCuaHang FROM dbo.CUA_HANG ORDER BY MaCuaHang');
@@ -205,7 +268,17 @@ exports.updateCustomerStatus = async (req, res) => {
 };
 
 exports.listCoupons = async (req, res) => {
-  try { const pool = await getPool(); const result = await pool.query('SELECT MaGiamGia,TenMaGG,MoTa,SoLuong,NgayBatDau,NgayKetThuc,TrangThai,LoaiGiam,GiaTriGiam,DonToiThieu,GiamToiDa FROM dbo.GIAM_GIA ORDER BY MaGiamGia DESC'); res.json({ success: true, data: result.recordset }); }
+  try {
+    const pool = await getPool();
+    const result = await pool.query('SELECT MaGiamGia,TenMaGG,MoTa,SoLuong,NgayBatDau,NgayKetThuc,TrangThai FROM dbo.GIAM_GIA ORDER BY MaGiamGia DESC');
+    const data = result.recordset.map((coupon) => {
+      const description = String(coupon.MoTa || '');
+      const discount = description.match(/giảm\s+([\d.]+)\s*(%|vnđ)/i);
+      const minimum = description.match(/từ\s+([\d.]+)\s*vnđ/i);
+      return { ...coupon, LoaiGiam: discount?.[2] === '%' ? 'PHAN_TRAM' : 'TIEN', GiaTriGiam: Number((discount?.[1] || '0').replace(/\./g, '')), DonToiThieu: Number((minimum?.[1] || '0').replace(/\./g, '')), GiamToiDa: null };
+    });
+    res.json({ success: true, data });
+  }
   catch (error) { fail(res, error, 'listCoupons'); }
 };
 exports.saveCoupon = async (req, res) => {
@@ -219,7 +292,15 @@ exports.saveCoupon = async (req, res) => {
     if (type === 'PHAN_TRAM' && value > 100) { const error = new Error('Mức giảm phần trăm tối đa là 100%.'); error.status = 400; throw error; }
     const pool = await getPool(); const couponId = id || await nextId(pool, 'GIAM_GIA', 'MaGiamGia');
     const status = body.trangThai === 'Tạm dừng' ? 'Tạm dừng' : 'Đang áp dụng';
-    await pool.request().input('id', sql.Int, couponId).input('code', sql.NVarChar(100), code).input('description', sql.NVarChar(300), String(body.moTa || '').slice(0,300)).input('quantity', sql.Int, quantity).input('start', sql.Date, start).input('end', sql.Date, end).input('status', sql.NVarChar(50), status).input('type', sql.NVarChar(20), type).input('value', sql.Decimal(18,2), value).input('min', sql.Decimal(18,2), positiveMoney(body.donToiThieu || 0, 'Đơn tối thiểu')).input('max', sql.Decimal(18,2), body.giamToiDa ? positiveMoney(body.giamToiDa, 'Giảm tối đa') : null).query(id ? `UPDATE dbo.GIAM_GIA SET TenMaGG=@code,MoTa=@description,SoLuong=@quantity,NgayBatDau=@start,NgayKetThuc=@end,TrangThai=@status,LoaiGiam=@type,GiaTriGiam=@value,DonToiThieu=@min,GiamToiDa=@max WHERE MaGiamGia=@id` : `INSERT INTO dbo.GIAM_GIA(MaGiamGia,TenMaGG,MoTa,SoLuong,NgayBatDau,NgayKetThuc,TrangThai,LoaiGiam,GiaTriGiam,DonToiThieu,GiamToiDa) VALUES(@id,@code,@description,@quantity,@start,@end,@status,@type,@value,@min,@max)`);
+    const minOrder = positiveMoney(body.donToiThieu || 0, 'Đơn tối thiểu');
+    const detail = String(body.moTa || '').trim()
+      .replace(/giảm\s+[\d.]+\s*(?:%|vnđ)/ig, '')
+      .replace(/đơn tối thiểu\s+từ\s+[\d.]+\s*vnđ/ig, '')
+      .trim();
+    const rule = type === 'PHAN_TRAM' ? `Giảm ${value}%` : `Giảm ${Math.round(value).toLocaleString('vi-VN')} VNĐ`;
+    const minimumRule = minOrder > 0 ? `, đơn tối thiểu từ ${Math.round(minOrder).toLocaleString('vi-VN')} VNĐ` : '';
+    const description = `${rule}${minimumRule}${detail ? ` · ${detail}` : ''}`.slice(0, 300);
+    await pool.request().input('id', sql.Int, couponId).input('code', sql.NVarChar(100), code).input('description', sql.NVarChar(300), description).input('quantity', sql.Int, quantity).input('start', sql.Date, start).input('end', sql.Date, end).input('status', sql.NVarChar(50), status).query(id ? `UPDATE dbo.GIAM_GIA SET TenMaGG=@code,MoTa=@description,SoLuong=@quantity,NgayBatDau=@start,NgayKetThuc=@end,TrangThai=@status WHERE MaGiamGia=@id` : `INSERT INTO dbo.GIAM_GIA(MaGiamGia,TenMaGG,MoTa,SoLuong,NgayBatDau,NgayKetThuc,TrangThai) VALUES(@id,@code,@description,@quantity,@start,@end,@status)`);
     res.status(id ? 200 : 201).json({ success: true, message: id ? 'Đã cập nhật mã giảm giá.' : 'Đã tạo mã giảm giá.' });
   } catch (error) { fail(res, error, 'saveCoupon'); }
 };

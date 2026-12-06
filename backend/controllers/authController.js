@@ -309,3 +309,119 @@ exports.getMe = async (req, res) => {
     });
   }
 };
+
+// 4. CẬP NHẬT THÔNG TIN TÀI KHOẢN HIỆN TẠI (PUT /api/auth/me)
+exports.updateMe = async (req, res) => {
+  let transaction;
+  try {
+    const maKhachHang = req.user.maKhachHang;
+    const { tenKhachHang, gmail, soDT, gioiTinh, ngaySinh } = req.body;
+
+    const cleanName = String(tenKhachHang || '').trim().slice(0, 150);
+    const cleanEmail = String(gmail || '').trim().toLowerCase().slice(0, 254);
+    const cleanPhone = soDT ? String(soDT).trim().slice(0, 20) : null;
+    const cleanGender = gioiTinh ? String(gioiTinh).trim().slice(0, 20) : null;
+    const cleanBirth = ngaySinh ? String(ngaySinh).trim().slice(0, 10) : null;
+
+    if (!cleanName) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Họ và tên không được để trống',
+      });
+    }
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Email không hợp lệ',
+      });
+    }
+
+    const pool = await getPool();
+
+    const dupCheck = await pool
+      .request()
+      .input('gmail', sql.NVarChar(254), cleanEmail)
+      .input('maKh', sql.Int, maKhachHang)
+      .query(`
+        SELECT [User] FROM dbo.TAI_KHOAN
+        WHERE Gmail = @gmail AND MaKhachHang <> @maKh
+      `);
+
+    if (dupCheck.recordset.length > 0) {
+      return res.status(409).json({
+        success: false,
+        data: null,
+        message: 'Email này đã được sử dụng bởi tài khoản khác',
+      });
+    }
+
+    transaction = new sql.Transaction(pool);
+    await transaction.begin();
+
+    await new sql.Request(transaction)
+      .input('maKh', sql.Int, maKhachHang)
+      .input('tenKh', sql.NVarChar(150), cleanName)
+      .input('gioiTinh', sql.NVarChar(20), cleanGender)
+      .input('ngaySinh', sql.Date, cleanBirth || null)
+      .input('soDt', sql.VarChar(20), cleanPhone)
+      .query(`
+        UPDATE dbo.KHACH_HANG
+        SET TenKhachHang = @tenKh,
+            GioiTinh = @gioiTinh,
+            NgaySinh = @ngaySinh,
+            SoDT = @soDt
+        WHERE MaKhachHang = @maKh
+      `);
+
+    await new sql.Request(transaction)
+      .input('maKh', sql.Int, maKhachHang)
+      .input('gmail', sql.NVarChar(254), cleanEmail)
+      .query(`
+        UPDATE dbo.TAI_KHOAN
+        SET Gmail = @gmail
+        WHERE MaKhachHang = @maKh
+      `);
+
+    await transaction.commit();
+
+    const updated = await pool
+      .request()
+      .input('maKh', sql.Int, maKhachHang)
+      .query(`
+        SELECT 
+          tk.[User], 
+          tk.Gmail, 
+          tk.VaiTro,
+          kh.MaKhachHang,
+          kh.TenKhachHang,
+          kh.GioiTinh,
+          kh.NgaySinh,
+          kh.SoDT,
+          kh.LichSuGD,
+          gh.MaGioHang
+        FROM dbo.KHACH_HANG kh
+        INNER JOIN dbo.TAI_KHOAN tk ON kh.MaKhachHang = tk.MaKhachHang
+        LEFT JOIN dbo.GIO_HANG gh ON kh.MaKhachHang = gh.MaKhachHang
+        WHERE kh.MaKhachHang = @maKh
+      `);
+
+    return res.json({
+      success: true,
+      data: updated.recordset[0],
+      message: 'Cập nhật thông tin tài khoản thành công',
+    });
+  } catch (err) {
+    if (transaction) {
+      try { await transaction.rollback(); } catch {}
+    }
+    console.error('[authController.updateMe] Lỗi:', err);
+    return res.status(500).json({
+      success: false,
+      data: null,
+      message: 'Lỗi khi cập nhật thông tin tài khoản: ' + err.message,
+    });
+  }
+};

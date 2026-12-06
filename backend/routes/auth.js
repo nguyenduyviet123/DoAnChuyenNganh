@@ -18,5 +18,8 @@ router.post('/login', authController.login);
 // GET /api/auth/me (Yêu cầu JWT token)
 router.get('/me', authenticateToken, authController.getMe);
 
+// PUT /api/auth/me (Cập nhật thông tin tài khoản đang đăng nhập)
+router.put('/me', authenticateToken, authController.updateMe);
+
 module.exports = router;
 

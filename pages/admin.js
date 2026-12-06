@@ -2,13 +2,19 @@ const API = '/api';
 const $ = (selector, root = document) => root.querySelector(selector);
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')}₫`;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-function productImageUrl(value) {
-  const source = String(value ?? '').split('|')[0].trim();
+function resolveProductImage(raw) {
+  const source = String(raw ?? '').trim();
   if (!source) return '';
   if (/^https?:\/\//i.test(source)) return source;
   const origin = API.replace(/\/api\/?$/i, '');
   try { return new URL(source.replace(/^\/+/, ''), `${origin}/`).href; }
   catch { return ''; }
+}
+function productImageList(value) {
+  return String(value ?? '').split('|').map((s) => s.trim()).filter(Boolean).map(resolveProductImage).filter(Boolean);
+}
+function productImageUrl(value) {
+  return resolveProductImage(String(value ?? '').split('|')[0]);
 }
 function productImageMarkup(value, alt, variant = 'thumb') {
   const source = productImageUrl(value);
@@ -23,6 +29,8 @@ function bindProductImageFallbacks(root) {
 }
 let activeView = 'overview';
 let cachedCategories = [];
+let adminProfile = null;
+let selectedMonth = '';
 let toastTimer;
 
 function token() { return localStorage.getItem('fg_token') || ''; }
@@ -51,42 +59,220 @@ function openModal(title, content) {
 }
 function setView(view) {
   activeView = view;
-  const names = { overview:'Tổng quan',products:'Sản phẩm',orders:'Đơn hàng',customers:'Khách hàng',coupons:'Mã giảm giá',errors:'Nhật ký lỗi' };
+  const names = { overview:'Tổng quan',products:'Sản phẩm',orders:'Đơn hàng',customers:'Khách hàng',coupons:'Mã giảm giá',errors:'Nhật ký lỗi',settings:'Cài đặt' };
   $('#admin-title').textContent = names[view] || names.overview;
   $('#admin-nav').querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('is-active', button.dataset.view === view));
   loadView(view);
 }
-async function renderOverview() {
-  const data = await api('/admin/summary');
+async function renderOverview(month = selectedMonth) {
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const queryMonth = month || currentMonth;
+  const data = await api(`/admin/summary?month=${encodeURIComponent(queryMonth)}`);
+  const activeMonth = data.selectedMonth || queryMonth;
+  selectedMonth = activeMonth;
+  const [mYear, mNum] = activeMonth.split('-');
+  const monthLabel = `${mNum}/${mYear}`;
+  const isCurrentMonth = activeMonth === currentMonth;
+  const monthSub = isCurrentMonth ? `Tính đến hiện tại (${fmtDate(now)})` : `Dữ liệu tháng ${monthLabel}`;
+  const emptyChartMsg = `<div class="empty">Chưa có dữ liệu doanh thu trong tháng ${monthLabel}.</div>`;
   const labels = data.doanhThuTheoNgay || [];
   const max = Math.max(1, ...labels.map((x) => Number(x.DoanhThu)));
-  const bars = labels.map((x) => `<div class="chart-day" title="${fmtDate(x.Ngay)} · ${money(x.DoanhThu)}"><i style="height:${Math.max(4, Number(x.DoanhThu) / max * 100)}%"></i><small>${new Date(x.Ngay).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})}</small></div>`).join('');
+  const total14 = labels.reduce((sum, x) => sum + Number(x.DoanhThu || 0), 0);
+  const peakValue = labels.reduce((m, x) => Math.max(m, Number(x.DoanhThu || 0)), 0);
+  const shortMoney = (v) => {
+    const n = Number(v || 0);
+    if (n >= 1000000) return `${(n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1)}tr`;
+    if (n >= 1000) return `${Math.round(n / 1000)}k`;
+    return `${n}₫`;
+  };
+  const yTicks = [1, 0.75, 0.5, 0.25, 0].map((r) => `<span>${shortMoney(Math.round(max * r))}</span>`).join('');
+  const barStep = labels.length > 10 ? Math.ceil(labels.length / 6) : 1;
+  const bars = labels.map((x, idx) => {
+    const val = Number(x.DoanhThu || 0);
+    const pct = Math.max(4, (val / max) * 100);
+    const isPeak = peakValue > 0 && val === peakValue;
+    const showLabel = idx === 0 || idx === labels.length - 1 || (idx % barStep === 0 && labels.length - 1 - idx >= Math.ceil(barStep / 2));
+    const dateLabel = showLabel ? new Date(x.Ngay).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'}) : '&nbsp;';
+    return `<div class="chart-day${isPeak ? ' is-peak' : ''}"><div class="chart-bar-wrap"><span class="chart-tooltip"><b>${fmtDate(x.Ngay)}</b><small>${money(val)}</small></span><i style="height:${pct}%"></i></div><small>${dateLabel}</small></div>`;
+  }).join('');
+  const wW = 880, wH = 220, padX = 24, padTop = 22, padBot = 16, plotW = wW - padX * 2, plotH = wH - padTop - padBot;
+  const wavePts = labels.map((x, idx) => {
+    const val = Number(x.DoanhThu || 0);
+    const px = labels.length <= 1 ? wW / 2 : padX + (idx / (labels.length - 1)) * plotW;
+    const py = padTop + (1 - val / max) * plotH;
+    return { x: px, y: py, val, ngay: x.Ngay, isPeak: peakValue > 0 && val === peakValue };
+  });
+  let waveLine = '';
+  let waveArea = '';
+  if (wavePts.length) {
+    waveLine = `M ${wavePts[0].x.toFixed(1)} ${wavePts[0].y.toFixed(1)}`;
+    for (let i = 1; i < wavePts.length; i += 1) {
+      const prev = wavePts[i - 1], curr = wavePts[i], cx = ((prev.x + curr.x) / 2).toFixed(1);
+      waveLine += ` C ${cx} ${prev.y.toFixed(1)}, ${cx} ${curr.y.toFixed(1)}, ${curr.x.toFixed(1)} ${curr.y.toFixed(1)}`;
+    }
+    const baseLine = (padTop + plotH).toFixed(1);
+    waveArea = `${waveLine} L ${wavePts[wavePts.length - 1].x.toFixed(1)} ${baseLine} L ${wavePts[0].x.toFixed(1)} ${baseLine} Z`;
+  }
+  const avg14 = labels.length ? Math.round(total14 / labels.length) : 0;
+  const avgY = (padTop + (1 - avg14 / max) * plotH).toFixed(1);
+  const waveGrid = [0, 0.25, 0.5, 0.75, 1].map((r) => {
+    const gy = (padTop + r * plotH).toFixed(1);
+    return `<line x1="${padX}" y1="${gy}" x2="${wW - padX}" y2="${gy}" class="wave-grid-line" />`;
+  }).join('');
+  const waveAvgLine = labels.length ? `<line x1="${padX}" y1="${avgY}" x2="${wW - padX}" y2="${avgY}" class="wave-avg-line"/><text x="${wW - padX - 4}" y="${Math.max(14, Number(avgY) - 6)}" text-anchor="end" class="wave-avg-label">TB: ${shortMoney(avg14)}</text>` : '';
+  const waveDots = wavePts.map((pt) => `<g class="wave-point${pt.isPeak ? ' is-peak' : ''}" data-wave-date="${fmtDate(pt.ngay)}" data-wave-val="${money(pt.val)}" data-wave-x="${((pt.x / wW) * 100).toFixed(2)}" data-wave-y="${((pt.y / wH) * 100).toFixed(2)}"><line x1="${pt.x.toFixed(1)}" y1="${padTop}" x2="${pt.x.toFixed(1)}" y2="${padTop + plotH}" class="wave-guide"/><circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="15" class="wave-hit"/><circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${pt.isPeak ? 5.5 : 4}" class="wave-dot"/></g>`).join('');
+  const waveStep = labels.length > 12 ? Math.ceil(labels.length / 8) : 1;
+  const waveDates = labels
+    .filter((_, idx) => idx === 0 || idx === labels.length - 1 || (idx % waveStep === 0 && labels.length - 1 - idx >= Math.ceil(waveStep / 2)))
+    .map((x) => `<span>${new Date(x.Ngay).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})}</span>`)
+    .join('');
   const orders = await api('/admin/orders');
+  const statusPalette = { 'Đã giao': '#1f4433', 'Đang giao': '#c29b53', 'Đang xử lý': '#5a8f6d', 'Đã xác nhận': '#7c9a87', 'Chờ xác nhận': '#d6b46f', 'Đã hủy': '#b04439' };
+  const breakdownRows = Array.isArray(data.coCauDonHang) ? data.coCauDonHang : [];
+  const totalOrdersSample = breakdownRows.reduce((sum, item) => sum + Number(item.SoLuong || 0), 0);
+  const pieItems = breakdownRows.map((item) => {
+    const count = Number(item.SoLuong || 0);
+    const label = item.TrangThai || 'Khác';
+    return {
+      label,
+      count,
+      pct: totalOrdersSample ? Math.round((count / totalOrdersSample) * 100) : 0,
+      color: statusPalette[label] || '#7c8b82'
+    };
+  });
+  const pieR = 76, pieInnerR = 50;
+  let pieAngle = -Math.PI / 2;
+  const pieSegments = pieItems.length === 1
+    ? `<circle cx="90" cy="90" r="63" fill="none" stroke="${pieItems[0].color}" stroke-width="26" class="pie-segment"><title>${esc(pieItems[0].label)}: ${pieItems[0].count} đơn (100%)</title></circle>`
+    : pieItems.map((item) => {
+        const slice = totalOrdersSample ? (item.count / totalOrdersSample) * Math.PI * 2 : 0;
+        const a0 = pieAngle;
+        const a1 = pieAngle + slice;
+        pieAngle = a1;
+        const largeArc = slice > Math.PI ? 1 : 0;
+        const x1 = (90 + pieR * Math.cos(a0)).toFixed(2), y1 = (90 + pieR * Math.sin(a0)).toFixed(2);
+        const x2 = (90 + pieR * Math.cos(a1)).toFixed(2), y2 = (90 + pieR * Math.sin(a1)).toFixed(2);
+        const x3 = (90 + pieInnerR * Math.cos(a1)).toFixed(2), y3 = (90 + pieInnerR * Math.sin(a1)).toFixed(2);
+        const x4 = (90 + pieInnerR * Math.cos(a0)).toFixed(2), y4 = (90 + pieInnerR * Math.sin(a0)).toFixed(2);
+        const d = `M ${x1} ${y1} A ${pieR} ${pieR} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${pieInnerR} ${pieInnerR} 0 ${largeArc} 0 ${x4} ${y4} Z`;
+        return `<path d="${d}" fill="${item.color}" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" class="pie-segment"><title>${esc(item.label)}: ${item.count} đơn (${item.pct}%)</title></path>`;
+      }).join('');
+  const pieLegend = pieItems.map((item) => `<div class="pie-legend-item"><span class="pie-swatch" style="background:${item.color}"></span><span class="pie-label">${esc(item.label)}</span><strong class="pie-count">${item.count}</strong><small class="pie-pct">${item.pct}%</small></div>`).join('');
   const recent = orders.slice(0, 6).map((order) => `<tr><td><b>#${order.MaDH}</b><small>${fmtDate(order.ThoiGianDat)}</small></td><td>${esc(order.TenKhachHang)}</td><td>${money(order.TongTien)}</td><td><span class="status-pill ${statusClass(order.TT_GiaoHang)}">${esc(order.TT_GiaoHang)}</span></td></tr>`).join('');
-  $('#admin-content').innerHTML = `<div class="stats-grid"><article class="stat-card"><span>Doanh thu · 30 ngày</span><strong>${money(data.DoanhThu30Ngay)}</strong><small>Không tính đơn đã hủy</small></article><article class="stat-card"><span>Đơn hàng</span><strong>${Number(data.TongDonHang).toLocaleString('vi-VN')}</strong><small>${Number(data.DonChoXuLy).toLocaleString('vi-VN')} đơn cần xử lý</small></article><article class="stat-card"><span>Sản phẩm</span><strong>${Number(data.TongSanPham).toLocaleString('vi-VN')}</strong><small>Trong danh mục cửa hàng</small></article><article class="stat-card"><span>Khách hàng</span><strong>${Number(data.TongKhachHang).toLocaleString('vi-VN')}</strong><small>Tài khoản khách đã đăng ký</small></article></div><div class="dashboard-grid"><section class="panel"><div class="panel-head"><div><h2>Doanh thu 14 ngày</h2><p>Giá trị đơn hàng theo ngày</p></div></div><div class="chart-bars">${bars || '<div class="empty">Chưa có dữ liệu doanh thu.</div>'}</div></section><section class="panel"><div class="panel-head"><div><h2>Đơn mới nhất</h2><p>Cập nhật trực tiếp từ hệ thống</p></div><button class="button" data-go="orders">Xem đơn hàng</button></div>${table(['Mã đơn','Khách hàng','Tổng tiền','Trạng thái'],recent)}</section></div>`;
+  $('#admin-content').innerHTML = `<div class="stats-grid"><button type="button" class="stat-card stat-card-link" data-go="orders" title="Xem chi tiết doanh thu &amp; đơn hàng"><div class="stat-card-top"><span>Doanh thu · Tháng ${monthLabel}</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span></div><strong>${money(data.DoanhThuThang ?? data.DoanhThu30Ngay)}</strong><div class="stat-card-foot"><small>${monthSub}</small><span class="stat-arrow" aria-hidden="true">→</span></div></button><button type="button" class="stat-card stat-card-link" data-go="orders" title="Đi tới quản lý đơn hàng"><div class="stat-card-top"><span>Đơn hàng</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg></span></div><strong>${Number(data.TongDonHang).toLocaleString('vi-VN')}</strong><div class="stat-card-foot"><small>${Number(data.DonChoXuLy).toLocaleString('vi-VN')} đơn cần xử lý</small><span class="stat-arrow" aria-hidden="true">→</span></div></button><button type="button" class="stat-card stat-card-link" data-go="products" title="Đi tới quản lý sản phẩm"><div class="stat-card-top"><span>Sản phẩm</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span></div><strong>${Number(data.TongSanPham).toLocaleString('vi-VN')}</strong><div class="stat-card-foot"><small>Trong danh mục cửa hàng</small><span class="stat-arrow" aria-hidden="true">→</span></div></button><button type="button" class="stat-card stat-card-link" data-go="customers" title="Đi tới quản lý khách hàng"><div class="stat-card-top"><span>Khách hàng</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span></div><strong>${Number(data.TongKhachHang).toLocaleString('vi-VN')}</strong><div class="stat-card-foot"><small>Tài khoản khách đã đăng ký</small><span class="stat-arrow" aria-hidden="true">→</span></div></button></div><div class="dashboard-grid"><section class="panel"><div class="panel-head"><div><h2>Doanh thu tháng ${monthLabel}</h2><p>${monthSub}</p></div><div class="chart-head-tools"><label class="month-picker-wrap" aria-label="Chọn tháng xem doanh thu"><input type="month" id="overview-month-picker" class="month-picker" value="${esc(activeMonth)}" max="${esc(currentMonth)}"></label><div class="chart-summary"><span>Tổng tháng: <b>${money(total14)}</b></span><span>Cao nhất: <b>${money(peakValue)}</b></span></div></div></div>${labels.length ? `<div class="chart-shell"><div class="chart-yaxis" aria-hidden="true">${yTicks}</div><div class="chart-plot"><div class="chart-bars">${bars}</div></div></div>` : emptyChartMsg}</section><section class="panel"><div class="panel-head"><div><h2>Cơ cấu đơn · Tháng ${monthLabel}</h2><p>Phân bổ theo trạng thái giao hàng</p></div><button class="button" data-go="orders">Chi tiết</button></div>${totalOrdersSample ? `<div class="pie-layout"><div class="pie-wrap"><svg viewBox="0 0 180 180" class="pie-svg" role="img" aria-label="Biểu đồ quạt cơ cấu đơn hàng tháng ${monthLabel}"><circle cx="90" cy="90" r="63" fill="none" stroke="#f0ece3" stroke-width="26"/>${pieSegments}</svg><div class="pie-center"><strong>${totalOrdersSample}</strong><small>Đơn hàng</small></div></div><div class="pie-legend">${pieLegend}</div></div>` : `<div class="empty">Chưa có đơn hàng trong tháng ${monthLabel}.</div>`}</section><section class="panel panel-wide"><div class="panel-head"><div><h2>Xu hướng doanh thu · Tháng ${monthLabel}</h2><p>${isCurrentMonth ? 'Biến động doanh thu từ đầu tháng đến hiện tại' : `Biến động doanh thu trong tháng ${monthLabel}`}</p></div><div class="chart-summary"><span>Trung bình/ngày có đơn: <b>${money(avg14)}</b></span><span>Đỉnh sóng: <b>${money(peakValue)}</b></span></div></div>${labels.length ? `<div class="wave-shell"><div class="chart-yaxis" aria-hidden="true">${yTicks}</div><div class="wave-plot"><div class="wave-stage"><div class="wave-hover-tip" id="wave-hover-tip" hidden></div><svg viewBox="0 0 ${wW} ${wH}" class="wave-svg" role="img" aria-label="Biểu đồ sóng doanh thu tháng ${monthLabel}"><defs><linearGradient id="fgWaveFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1f4433" stop-opacity="0.26"/><stop offset="55%" stop-color="#c29b53" stop-opacity="0.11"/><stop offset="100%" stop-color="#c29b53" stop-opacity="0.01"/></linearGradient></defs>${waveGrid}${waveAvgLine}<path d="${waveArea}" fill="url(#fgWaveFill)"/><path d="${waveLine}" fill="none" class="wave-stroke"/>${waveDots}</svg></div><div class="wave-xlabels">${waveDates}</div></div></div>` : emptyChartMsg}</section><section class="panel panel-wide"><div class="panel-head"><div><h2>Đơn mới nhất</h2><p>Cập nhật trực tiếp từ hệ thống</p></div><button class="button" data-go="orders">Xem đơn hàng</button></div>${table(['Mã đơn','Khách hàng','Tổng tiền','Trạng thái'],recent)}</section></div>`;
+  $('#overview-month-picker')?.addEventListener('change', (event) => {
+    selectedMonth = event.target.value || currentMonth;
+    renderOverview(selectedMonth).catch((error) => toast(error.message));
+  });
+  const waveTip = $('#wave-hover-tip');
+  if (waveTip) {
+    $('#admin-content').querySelectorAll('.wave-point').forEach((pt) => {
+      pt.addEventListener('mouseenter', () => {
+        waveTip.innerHTML = `<b>${esc(pt.dataset.waveDate)}</b><span>${esc(pt.dataset.waveVal)}</span>`;
+        waveTip.style.left = `${pt.dataset.waveX}%`;
+        waveTip.style.top = `${pt.dataset.waveY}%`;
+        waveTip.hidden = false;
+      });
+      pt.addEventListener('mouseleave', () => { waveTip.hidden = true; });
+    });
+  }
 }
 async function getCategories() { if (!cachedCategories.length) cachedCategories = await api('/products/categories'); return cachedCategories; }
 async function renderProducts(query = '') {
   const [rows, categories] = await Promise.all([api(`/admin/products?q=${encodeURIComponent(query)}`), getCategories()]);
-  const lines = rows.map((p) => `<tr><td><b>${esc(p.TenSP)}</b><small>#${p.MaSP} · ${esc(p.TenLoai || '')}</small></td><td>${money(p.DonGia)}</td><td>${Number(p.TongTon)}</td><td>${productImageMarkup(p.HinhAnh, p.TenSP, 'thumb')}</td><td><div class="admin-row-actions"><button class="button" data-edit-product="${p.MaSP}">Sửa</button><button class="button button-danger" data-delete-product="${p.MaSP}">Xóa</button></div></td></tr>`).join('');
+  const lines = rows.map((p) => `<tr><td><b>${esc(p.TenSP)}</b><small>#${p.MaSP} · ${esc(p.TenLoai || '')}</small></td><td>${money(p.DonGia)}</td><td>${Number(p.TongTon)}</td><td>${productImageMarkup(p.HinhAnh, p.TenSP, 'thumb')}</td><td><div class="admin-row-actions"><button class="button button-icon" data-view-product="${p.MaSP}" title="Xem chi tiết sản phẩm" aria-label="Xem chi tiết sản phẩm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg></button><button class="button" data-edit-product="${p.MaSP}">Sửa</button><button class="button button-danger" data-delete-product="${p.MaSP}">Xóa</button></div></td></tr>`).join('');
   $('#admin-content').innerHTML = `<div class="toolbar"><input id="admin-product-search" type="search" placeholder="Tìm theo tên sản phẩm…" value="${esc(query)}"><div class="toolbar-actions"><button class="button button-primary" id="add-product">＋ Thêm sản phẩm</button></div></div>${table(['Sản phẩm','Giá bán','Tồn kho','Ảnh đại diện','Thao tác'],lines,'Chưa có sản phẩm.')}`;
   bindProductImageFallbacks($('#admin-content'));
   $('#admin-product-search').oninput = (event) => { clearTimeout(window.adminSearchTimer); window.adminSearchTimer = setTimeout(() => renderProducts(event.target.value.trim()).catch((e) => toast(e.message)), 250); };
   $('#add-product').onclick = () => editProduct(null, categories);
+  $('#admin-content').querySelectorAll('[data-view-product]').forEach((button) => button.onclick = () => viewProduct(rows.find((item) => Number(item.MaSP) === Number(button.dataset.viewProduct))));
   $('#admin-content').querySelectorAll('[data-edit-product]').forEach((button) => button.onclick = () => editProduct(rows.find((item) => Number(item.MaSP) === Number(button.dataset.editProduct)), categories));
   $('#admin-content').querySelectorAll('[data-delete-product]').forEach((button) => button.onclick = async () => { if (!confirm('Xóa sản phẩm này? Sản phẩm đã có trong đơn hoặc giỏ hàng không thể xóa.')) return; try { await api(`/admin/products/${button.dataset.deleteProduct}`,{method:'DELETE'}); toast('Đã xóa sản phẩm.'); renderProducts($('#admin-product-search')?.value || ''); } catch (e) { toast(e.message); } });
 }
-function editProduct(product, categories) {
+async function viewProduct(product) {
+  if (!product) return;
+  const fallbackImages = productImageList(product.HinhAnh);
+  const renderGallery = (imgs) => {
+    if (!imgs.length) return '';
+    return `<button type="button" class="rail-nav" data-rail-prev aria-label="Cuộn lên"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg></button><div class="product-thumb-list">${imgs.map((src, index) => `<button type="button" class="product-gallery-thumb${index === 0 ? ' is-active' : ''}" data-gallery-index="${index}" data-gallery-src="${esc(src)}" aria-label="Xem ảnh ${index + 1}"><img src="${esc(src)}" alt="${esc(product.TenSP)} - ảnh ${index + 1}" loading="lazy"></button>`).join('')}</div><button type="button" class="rail-nav" data-rail-next aria-label="Cuộn xuống"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>`;
+  };
+  const modal = openModal('Chi tiết sản phẩm', `<div class="product-detail-modal"><div class="product-gallery-layout"><div class="product-thumb-rail" id="product-thumb-rail">${renderGallery(fallbackImages)}</div><div class="product-detail-stage"><span class="product-stage-badge" id="product-gallery-counter">1 / ${Math.max(1, fallbackImages.length)}</span>${productImageMarkup(fallbackImages[0] || '', product.TenSP, 'detail')}</div></div><div class="product-detail-info"><div class="product-detail-tags"><span class="status-pill">${esc(product.TenLoai || 'Chưa phân loại')}</span><span class="product-detail-code">Mã #${product.MaSP}</span></div><h3>${esc(product.TenSP)}</h3><div class="product-detail-price">${money(product.DonGia)} <small>/ ${esc(product.DonViTinh || 'cái')}</small></div><dl class="product-detail-specs"><div><dt>Tồn kho</dt><dd>${Number(product.TongTon).toLocaleString('vi-VN')} ${esc(product.DonViTinh || 'cái')}</dd></div><div><dt>Khối lượng</dt><dd>${product.KhoiLuong ? `${Number(product.KhoiLuong).toLocaleString('vi-VN')} g` : '—'}</dd></div><div><dt>Kích thước</dt><dd>${esc(product.KichThuoc || '—')}</dd></div></dl><div class="product-detail-desc"><span>Mô tả sản phẩm</span><p>${esc(product.MoTa || 'Chưa có mô tả cho sản phẩm này.')}</p></div></div></div><div class="admin-form-footer"><a class="button" href="product.html?id=${encodeURIComponent(product.MaSP)}" target="_blank" rel="noopener">Mở trang cửa hàng</a><button class="button button-primary" type="button" data-close-modal>Đóng</button></div>`);
+  const bindGallery = (imgs) => {
+    const stage = modal.querySelector('.product-detail-stage');
+    const rail = modal.querySelector('#product-thumb-rail');
+    const list = modal.querySelector('.product-thumb-list');
+    const counter = modal.querySelector('#product-gallery-counter');
+    if (counter) counter.textContent = `1 / ${Math.max(1, imgs.length)}`;
+    bindProductImageFallbacks(stage);
+    modal.querySelectorAll('[data-gallery-src]').forEach((thumb) => {
+      thumb.addEventListener('click', () => {
+        modal.querySelectorAll('.product-gallery-thumb').forEach((item) => item.classList.remove('is-active'));
+        thumb.classList.add('is-active');
+        const oldWidget = stage.querySelector('.admin-image-widget');
+        if (oldWidget) {
+          oldWidget.outerHTML = productImageMarkup(thumb.dataset.gallerySrc, product.TenSP, 'detail');
+          bindProductImageFallbacks(stage);
+        }
+        if (counter) counter.textContent = `${Number(thumb.dataset.galleryIndex) + 1} / ${imgs.length}`;
+      });
+    });
+    if (rail && list) {
+      rail.querySelector('[data-rail-prev]')?.addEventListener('click', () => list.scrollBy({ top: -160, behavior: 'smooth' }));
+      rail.querySelector('[data-rail-next]')?.addEventListener('click', () => list.scrollBy({ top: 160, behavior: 'smooth' }));
+    }
+  };
+  bindGallery(fallbackImages);
+  try {
+    const detail = await api(`/products/${product.MaSP}`);
+    const fullImages = Array.isArray(detail?.hinhAnh) && detail.hinhAnh.length
+      ? detail.hinhAnh.map(resolveProductImage).filter(Boolean)
+      : fallbackImages;
+    if (fullImages.length > 1) {
+      const rail = modal.querySelector('#product-thumb-rail');
+      if (rail) {
+        rail.innerHTML = renderGallery(fullImages);
+        bindGallery(fullImages);
+      }
+    }
+  } catch { /* keep fallback image if detail fetch fails */ }
+}
+async function editProduct(product, categories) {
+  let productImages = String(product?.HinhAnh || '').split('|').map((image) => image.trim()).filter(Boolean);
+  if (product) {
+    try {
+      const images = await api(`/admin/products/${product.MaSP}/images`);
+      if (Array.isArray(images)) productImages = images.filter(Boolean);
+    } catch { /* use the primary image already available in the product row */ }
+  }
   const categoryOptions = categories.flatMap((parent) => (parent.subCategories || []).map((child) => `<option value="${child.MaLoai}" ${Number(product?.MaLoai) === Number(child.MaLoai) ? 'selected' : ''}>${esc(parent.TenLoaiCha)} · ${esc(child.TenLoai)}</option>`)).join('');
-  const modal = openModal(product ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm', `<form id="product-admin-form" class="admin-form"><label class="wide">Tên sản phẩm<input name="tenSP" maxlength="200" value="${esc(product?.TenSP || '')}" required></label><label>Danh mục<select name="maLoai" required><option value="">Chọn danh mục</option>${categoryOptions}</select></label><label>Giá bán (₫)<input name="donGia" type="number" min="0" step="1000" value="${Number(product?.DonGia || 0)}" required></label><label>Đơn vị<input name="donViTinh" maxlength="50" value="${esc(product?.DonViTinh || 'cái')}"></label><label>Tồn kho tổng<input name="tonKho" type="number" min="0" step="1" value="${Number(product?.TongTon ?? 100)}"><small class="admin-field-hint">Sản phẩm mới mặc định có 100 cái, được phân vào cửa hàng mã nhỏ nhất.</small></label><div class="wide product-image-field"><label for="product-image-url">Ảnh sản phẩm</label><input id="product-image-url" name="hinhAnh" maxlength="500" placeholder="https://… hoặc đường dẫn tương đối" value="${esc((product?.HinhAnh || '').split('|')[0] || '')}"><span class="admin-field-hint">Dán đường dẫn ảnh để xem trước. Định dạng ảnh hiện tại vẫn được lưu như trước.</span><div class="product-image-preview" id="product-image-preview" aria-live="polite">${productImageMarkup(product?.HinhAnh, product?.TenSP || 'Ảnh xem trước', 'preview')}</div></div><label>Mô tả<textarea name="moTa" maxlength="500">${esc(product?.MoTa || '')}</textarea></label><div><label>Khối lượng (g)<input name="khoiLuong" type="number" min="0" step="1" value="${Number(product?.KhoiLuong || '')}"></label><label style="margin-top:12px">Kích thước<input name="kichThuoc" maxlength="100" value="${esc(product?.KichThuoc || '')}"></label></div><div class="form-error wide" id="product-form-error"></div><div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu sản phẩm</button></div></form>`);
-  const imageInput = modal.querySelector('[name="hinhAnh"]');
-  const imagePreview = modal.querySelector('#product-image-preview');
-  imageInput.addEventListener('input', () => {
-    imagePreview.innerHTML = productImageMarkup(imageInput.value, 'Ảnh xem trước sản phẩm', 'preview');
-    bindProductImageFallbacks(imagePreview);
-  });
-  bindProductImageFallbacks(imagePreview);
-  modal.querySelector('#product-admin-form').onsubmit = async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const body = Object.fromEntries(form.entries()); try { await api(product ? `/admin/products/${product.MaSP}` : '/admin/products',{method:product?'PUT':'POST',body:JSON.stringify(body)}); modal.hidden=true; toast('Đã lưu sản phẩm.'); renderProducts(); } catch(error) { $('#product-form-error',modal).textContent=error.message; } };
+  const imageMarkup = (value, index) => `<div class="product-image-chip"><div class="product-image-preview">${productImageMarkup(value, `${product?.TenSP || 'Ảnh sản phẩm'} - ảnh ${index + 1}`, 'preview')}</div><button type="button" data-remove-product-image="${index}" aria-label="Xóa ảnh ${index + 1}" title="Xóa ảnh">×</button></div>`;
+  const modal = openModal(product ? 'Cập nhật sản phẩm' : 'Thêm sản phẩm', `<form id="product-admin-form" class="admin-form"><label class="wide">Tên sản phẩm<input name="tenSP" maxlength="200" value="${esc(product?.TenSP || '')}" required></label><label>Danh mục<select name="maLoai" required><option value="">Chọn danh mục</option>${categoryOptions}</select></label><label>Giá bán (₫)<input name="donGia" type="number" min="0" step="1000" value="${Number(product?.DonGia || 0)}" required></label><label>Đơn vị<input name="donViTinh" maxlength="50" value="${esc(product?.DonViTinh || 'cái')}"></label><label>Tồn kho tổng<input name="tonKho" type="number" min="0" step="1" value="${Number(product?.TongTon ?? 100)}"><small class="admin-field-hint">Sản phẩm mới mặc định có 100 cái, được phân vào cửa hàng mã nhỏ nhất.</small></label><div class="wide product-image-field"><label for="product-image-url">Ảnh sản phẩm</label><div class="product-image-entry"><input id="product-image-url" maxlength="500" placeholder="https://… hoặc đường dẫn tương đối"><button type="button" class="button button-primary" id="add-product-image">＋ Thêm ảnh</button></div><span class="admin-field-hint">Dán đường dẫn rồi bấm thêm. Ảnh đầu tiên sẽ làm ảnh đại diện.</span><div id="product-image-inputs" class="product-image-gallery" aria-live="polite"></div></div><label>Mô tả<textarea name="moTa" maxlength="500">${esc(product?.MoTa || '')}</textarea></label><div><label>Khối lượng (g)<input name="khoiLuong" type="number" min="0" step="1" value="${Number(product?.KhoiLuong || '')}"></label><label style="margin-top:12px">Kích thước<input name="kichThuoc" maxlength="100" value="${esc(product?.KichThuoc || '')}"></label></div><div class="form-error wide" id="product-form-error"></div><div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu sản phẩm</button></div></form>`);
+  const imageInputs = modal.querySelector('#product-image-inputs');
+  const imageUrlInput = modal.querySelector('#product-image-url');
+  const renderImages = () => {
+    imageInputs.innerHTML = productImages.map(imageMarkup).join('');
+    imageInputs.querySelectorAll('[data-remove-product-image]').forEach((button) => button.addEventListener('click', () => {
+      productImages.splice(Number(button.dataset.removeProductImage), 1);
+      renderImages();
+    }));
+    bindProductImageFallbacks(imageInputs);
+  };
+  const addImage = () => {
+    const url = imageUrlInput.value.trim();
+    if (!url) { imageUrlInput.focus(); return; }
+    if (url.length > 500) { $('#product-form-error', modal).textContent = 'Đường dẫn ảnh tối đa 500 ký tự.'; return; }
+    if (productImages.includes(url)) { $('#product-form-error', modal).textContent = 'Ảnh này đã có trong danh sách.'; return; }
+    productImages.push(url);
+    imageUrlInput.value = '';
+    $('#product-form-error', modal).textContent = '';
+    renderImages();
+    imageUrlInput.focus();
+  };
+  renderImages();
+  modal.querySelector('#add-product-image').onclick = addImage;
+  imageUrlInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); addImage(); } });
+  modal.querySelector('#product-admin-form').onsubmit = async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const body = Object.fromEntries(form.entries()); body.hinhAnh = [...productImages]; try { await api(product ? `/admin/products/${product.MaSP}` : '/admin/products',{method:product?'PUT':'POST',body:JSON.stringify(body)}); modal.hidden=true; toast('Đã lưu sản phẩm.'); renderProducts(); } catch(error) { $('#product-form-error',modal).textContent=error.message; } };
 }
 async function renderOrders() {
   const orders = await api('/admin/orders');
@@ -115,12 +301,162 @@ async function renderCoupons() {
 }
 function editCoupon(coupon) {
   const date = (v) => v ? new Date(v).toISOString().slice(0,10) : '';
-  const modal=openModal(coupon?'Cập nhật mã giảm giá':'Tạo mã giảm giá',`<form id="coupon-form" class="admin-form"><label>Mã ưu đãi<input name="tenMaGG" maxlength="100" value="${esc(coupon?.TenMaGG||'')}" required></label><label>Kiểu giảm<select name="loaiGiam"><option value="TIEN" ${coupon?.LoaiGiam!=='PHAN_TRAM'?'selected':''}>Số tiền (₫)</option><option value="PHAN_TRAM" ${coupon?.LoaiGiam==='PHAN_TRAM'?'selected':''}>Phần trăm (%)</option></select></label><label>Mức giảm<input name="giaTriGiam" type="number" min="0" step="1" value="${Number(coupon?.GiaTriGiam||30000)}" required></label><label>Số lượt sử dụng<input name="soLuong" type="number" min="0" value="${Number(coupon?.SoLuong||0)}" required></label><label>Ngày bắt đầu<input name="ngayBatDau" type="date" value="${date(coupon?.NgayBatDau)}" required></label><label>Ngày kết thúc<input name="ngayKetThuc" type="date" value="${date(coupon?.NgayKetThuc)}" required></label><label>Đơn tối thiểu (₫)<input name="donToiThieu" type="number" min="0" value="${Number(coupon?.DonToiThieu||0)}"></label><label>Giảm tối đa (₫, tùy chọn)<input name="giamToiDa" type="number" min="0" value="${coupon?.GiamToiDa||''}"></label><label>Trạng thái<select name="trangThai"><option ${coupon?.TrangThai!=='Tạm dừng'?'selected':''}>Đang áp dụng</option><option ${coupon?.TrangThai==='Tạm dừng'?'selected':''}>Tạm dừng</option></select></label><label class="wide">Mô tả<textarea name="moTa" maxlength="300">${esc(coupon?.MoTa||'')}</textarea></label><div class="form-error wide" id="coupon-form-error"></div><div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu mã</button></div></form>`);
+  const modal=openModal(coupon?'Cập nhật mã giảm giá':'Tạo mã giảm giá',`<form id="coupon-form" class="admin-form"><label>Mã ưu đãi<input name="tenMaGG" maxlength="100" value="${esc(coupon?.TenMaGG||'')}" required></label><label>Kiểu giảm<select name="loaiGiam"><option value="TIEN" ${coupon?.LoaiGiam!=='PHAN_TRAM'?'selected':''}>Số tiền (₫)</option><option value="PHAN_TRAM" ${coupon?.LoaiGiam==='PHAN_TRAM'?'selected':''}>Phần trăm (%)</option></select></label><label>Mức giảm<input name="giaTriGiam" type="number" min="0" step="1" value="${Number(coupon?.GiaTriGiam||30000)}" required></label><label>Số lượt sử dụng<input name="soLuong" type="number" min="0" value="${Number(coupon?.SoLuong||0)}" required></label><label>Ngày bắt đầu<input name="ngayBatDau" type="date" value="${date(coupon?.NgayBatDau)}" required></label><label>Ngày kết thúc<input name="ngayKetThuc" type="date" value="${date(coupon?.NgayKetThuc)}" required></label><label>Đơn tối thiểu (₫)<input name="donToiThieu" type="number" min="0" value="${Number(coupon?.DonToiThieu||0)}"></label><label>Trạng thái<select name="trangThai"><option ${coupon?.TrangThai!=='Tạm dừng'?'selected':''}>Đang áp dụng</option><option ${coupon?.TrangThai==='Tạm dừng'?'selected':''}>Tạm dừng</option></select></label><label class="wide">Mô tả<textarea name="moTa" maxlength="300">${esc(coupon?.MoTa||'')}</textarea></label><div class="form-error wide" id="coupon-form-error"></div><div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu mã</button></div></form>`);
   modal.querySelector('#coupon-form').onsubmit=async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget).entries());try{await api(coupon?`/admin/coupons/${coupon.MaGiamGia}`:'/admin/coupons',{method:coupon?'PUT':'POST',body:JSON.stringify(body)});modal.hidden=true;toast('Đã lưu mã giảm giá.');renderCoupons()}catch(e){$('#coupon-form-error',modal).textContent=e.message}};
+}
+const UI_PREFS_KEY = 'fg_admin_ui_prefs';
+function loadUiPrefs() {
+  try { return { density: 'comfortable', sidebarCollapsed: false, reduceMotion: false, ...JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}') }; }
+  catch { return { density: 'comfortable', sidebarCollapsed: false, reduceMotion: false }; }
+}
+function applyUiPrefs(prefs = loadUiPrefs()) {
+  document.body.classList.toggle('admin-compact-table', prefs.density === 'compact');
+  document.body.classList.toggle('admin-sidebar-collapsed', Boolean(prefs.sidebarCollapsed));
+  document.body.classList.toggle('admin-reduce-motion', Boolean(prefs.reduceMotion));
+}
+function saveUiPrefs(patch) {
+  const next = { ...loadUiPrefs(), ...patch };
+  localStorage.setItem(UI_PREFS_KEY, JSON.stringify(next));
+  applyUiPrefs(next);
+  return next;
+}
+function renderSettings() {
+  const p = adminProfile || {};
+  const prefs = loadUiPrefs();
+  const initials = String(p.TenKhachHang || p.User || 'FG').trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'FG';
+  $('#admin-content').innerHTML = `<div class="settings-grid">
+    <section class="panel settings-profile-card">
+      <div class="settings-hero">
+        <div class="settings-avatar">${esc(initials)}</div>
+        <div class="settings-hero-meta">
+          <span class="status-pill">${p.VaiTro === 'QuanTri' ? 'Quản trị viên (Admin)' : esc(p.VaiTro || 'Quản trị viên')}</span>
+          <h2>${esc(p.TenKhachHang || 'Quản trị viên')}</h2>
+          <p>@${esc(p.User || 'admin')} · Mã tài khoản #${esc(p.MaKhachHang || '—')}</p>
+        </div>
+        <button class="button button-primary" type="button" id="edit-admin-info">Chỉnh sửa</button>
+      </div>
+      <dl class="settings-info-list">
+        <div><dt>Họ và tên</dt><dd>${esc(p.TenKhachHang || '—')}</dd></div>
+        <div><dt>Tên đăng nhập</dt><dd>${esc(p.User || '—')}</dd></div>
+        <div><dt>Email liên hệ</dt><dd>${esc(p.Gmail || '—')}</dd></div>
+        <div><dt>Số điện thoại</dt><dd>${esc(p.SoDT || 'Chưa cập nhật')}</dd></div>
+        <div><dt>Giới tính</dt><dd>${esc(p.GioiTinh || 'Chưa cập nhật')}</dd></div>
+        <div><dt>Ngày sinh</dt><dd>${p.NgaySinh ? fmtDate(p.NgaySinh) : 'Chưa cập nhật'}</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel settings-prefs-card">
+      <div class="panel-head">
+        <div><h2>Tùy chỉnh giao diện</h2><p>Lưu tự động trên trình duyệt hiện tại</p></div>
+        <button class="button" type="button" id="reset-ui-prefs">Mặc định</button>
+      </div>
+      <div class="settings-pref-list">
+        <div class="settings-pref-row">
+          <div><b>Mật độ bảng dữ liệu</b><small>Chọn khoảng cách hiển thị các dòng trong bảng</small></div>
+          <div class="segmented-control" role="group" aria-label="Mật độ bảng">
+            <button type="button" class="${prefs.density !== 'compact' ? 'is-active' : ''}" data-pref-density="comfortable">Thoáng</button>
+            <button type="button" class="${prefs.density === 'compact' ? 'is-active' : ''}" data-pref-density="compact">Gọn</button>
+          </div>
+        </div>
+        <label class="settings-pref-row">
+          <div><b>Thu gọn thanh điều hướng</b><small>Chỉ hiển thị biểu tượng ở thanh bên trên màn hình lớn</small></div>
+          <input type="checkbox" class="toggle-switch" id="pref-sidebar-collapsed" ${prefs.sidebarCollapsed ? 'checked' : ''}>
+        </label>
+        <label class="settings-pref-row">
+          <div><b>Giảm hiệu ứng chuyển động</b><small>Tắt các hiệu ứng phóng to, trượt và nhịp trạng thái</small></div>
+          <input type="checkbox" class="toggle-switch" id="pref-reduce-motion" ${prefs.reduceMotion ? 'checked' : ''}>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel settings-system-card">
+      <div class="panel-head">
+        <div><h2>Phiên làm việc &amp; Hệ thống</h2><p>Thông tin môi trường vận hành hiện tại</p></div>
+      </div>
+      <dl class="settings-info-list">
+        <div><dt>Trạng thái phiên</dt><dd><span class="status-pill">Đang hoạt động</span></dd></div>
+        <div><dt>Phân quyền</dt><dd>Toàn quyền quản trị Fresh Garden</dd></div>
+        <div><dt>Cổng API</dt><dd><code>${esc(API)}</code></dd></div>
+        <div><dt>Đồng bộ gần nhất</dt><dd>${new Date().toLocaleTimeString('vi-VN')}</dd></div>
+      </dl>
+      <div class="settings-actions">
+        <button class="button" type="button" id="clear-admin-cache">Làm mới bộ nhớ đệm</button>
+        <button class="button button-danger" type="button" id="settings-logout-btn">Đăng xuất phiên này</button>
+      </div>
+    </section>
+
+    <section class="panel settings-shortcuts-card">
+      <div class="panel-head">
+        <div><h2>Lối tắt cửa hàng</h2><p>Mở nhanh các trang hiển thị phía khách hàng</p></div>
+      </div>
+      <div class="quick-links-grid">
+        <a class="quick-link-card" href="../index.html" target="_blank" rel="noopener"><b>Trang chủ</b><small>Giao diện chính Fresh Garden</small></a>
+        <a class="quick-link-card" href="products.html" target="_blank" rel="noopener"><b>Sản phẩm</b><small>Danh mục bánh &amp; phụ kiện</small></a>
+        <a class="quick-link-card" href="promotions.html" target="_blank" rel="noopener"><b>Khuyến mãi</b><small>Ưu đãi &amp; mã giảm giá</small></a>
+        <a class="quick-link-card" href="news.html" target="_blank" rel="noopener"><b>Tin tức</b><small>Bài viết &amp; sự kiện thương hiệu</small></a>
+      </div>
+    </section>
+  </div>`;
+
+  $('#edit-admin-info')?.addEventListener('click', () => editAdminProfile());
+  $('#admin-content').querySelectorAll('[data-pref-density]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      saveUiPrefs({ density: btn.dataset.prefDensity });
+      renderSettings();
+      toast('Đã cập nhật mật độ bảng.');
+    });
+  });
+  $('#pref-sidebar-collapsed')?.addEventListener('change', (e) => {
+    saveUiPrefs({ sidebarCollapsed: e.target.checked });
+    toast(e.target.checked ? 'Đã thu gọn thanh điều hướng.' : 'Đã mở rộng thanh điều hướng.');
+  });
+  $('#pref-reduce-motion')?.addEventListener('change', (e) => {
+    saveUiPrefs({ reduceMotion: e.target.checked });
+    toast(e.target.checked ? 'Đã bật chế độ giảm chuyển động.' : 'Đã bật lại hiệu ứng chuyển động.');
+  });
+  $('#reset-ui-prefs')?.addEventListener('click', () => {
+    localStorage.removeItem(UI_PREFS_KEY);
+    applyUiPrefs();
+    renderSettings();
+    toast('Đã khôi phục giao diện mặc định.');
+  });
+  $('#clear-admin-cache')?.addEventListener('click', () => {
+    cachedCategories = [];
+    toast('Đã làm mới bộ nhớ đệm danh mục.');
+  });
+  $('#settings-logout-btn')?.addEventListener('click', () => $('#admin-logout')?.click());
+}
+function editAdminProfile() {
+  const p = adminProfile || {};
+  const birthValue = p.NgaySinh ? new Date(p.NgaySinh).toISOString().slice(0, 10) : '';
+  const modal = openModal('Cập nhật thông tin quản trị viên', `<form id="admin-profile-form" class="admin-form">
+    <label class="wide">Họ và tên<input name="tenKhachHang" maxlength="150" value="${esc(p.TenKhachHang || '')}" required></label>
+    <label>Tên đăng nhập<input value="${esc(p.User || '')}" disabled></label>
+    <label>Email liên hệ<input name="gmail" type="email" maxlength="254" value="${esc(p.Gmail || '')}" required></label>
+    <label>Số điện thoại<input name="soDT" maxlength="20" placeholder="Ví dụ: 0912345678" value="${esc(p.SoDT || '')}"></label>
+    <label>Giới tính<select name="gioiTinh"><option value="">Chưa chọn</option><option value="Nam" ${p.GioiTinh === 'Nam' ? 'selected' : ''}>Nam</option><option value="Nữ" ${p.GioiTinh === 'Nữ' ? 'selected' : ''}>Nữ</option><option value="Khác" ${p.GioiTinh === 'Khác' ? 'selected' : ''}>Khác</option></select></label>
+    <label class="wide">Ngày sinh<input name="ngaySinh" type="date" value="${birthValue}"></label>
+    <div class="form-error wide" id="admin-profile-error"></div>
+    <div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu thay đổi</button></div>
+  </form>`);
+  modal.querySelector('#admin-profile-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try {
+      const updated = await api('/auth/me', { method: 'PUT', body: JSON.stringify(body) });
+      adminProfile = updated;
+      setAuthState(true, updated.TenKhachHang || updated.User);
+      modal.hidden = true;
+      renderSettings();
+      toast('Đã lưu thông tin quản trị viên vào hệ thống.');
+    } catch (error) {
+      $('#admin-profile-error', modal).textContent = error.message;
+    }
+  };
 }
 async function loadView(view) {
   $('#admin-content').innerHTML='<div class="loading">Đang tải dữ liệu…</div>';
-  try { if(view==='overview') await renderOverview(); else if(view==='products') await renderProducts(); else if(view==='orders') await renderOrders(); else if(view==='customers') await renderCustomers(); else if(view==='coupons') await renderCoupons(); else if(view==='errors') await renderErrors(); }
+  try { if(view==='overview') await renderOverview(); else if(view==='products') await renderProducts(); else if(view==='orders') await renderOrders(); else if(view==='customers') await renderCustomers(); else if(view==='coupons') await renderCoupons(); else if(view==='errors') await renderErrors(); else if(view==='settings') renderSettings(); }
   catch(error) { $('#admin-content').innerHTML=`<div class="panel empty">${esc(error.message)}<br><button class="button" id="retry-view" style="margin-top:14px">Thử lại</button></div>`; $('#retry-view').onclick=()=>loadView(view); }
 }
 async function checkAdmin() {
@@ -131,6 +467,7 @@ async function checkAdmin() {
   }
   try {
     const profile = await api('/auth/me');
+    adminProfile = profile;
     await api('/admin/summary');
     setAuthState(true, profile.TenKhachHang || profile.User);
     setView(activeView);
@@ -143,7 +480,20 @@ async function checkAdmin() {
 }
 $('#admin-nav').addEventListener('click',(event)=>{const button=event.target.closest('[data-view]');if(button)setView(button.dataset.view)});
 $('#admin-content').addEventListener('click',(event)=>{const button=event.target.closest('[data-go]');if(button)setView(button.dataset.go)});
-$('#admin-refresh').addEventListener('click',()=>loadView(activeView));
+$('#admin-refresh').addEventListener('click', async () => {
+  const btn = $('#admin-refresh');
+  if (btn.classList.contains('is-refreshing')) return;
+  btn.classList.add('is-refreshing');
+  btn.disabled = true;
+  try {
+    await loadView(activeView);
+    toast('Đã làm mới dữ liệu.');
+  } finally {
+    btn.classList.remove('is-refreshing');
+    btn.disabled = false;
+  }
+});
 $('#admin-logout').addEventListener('click',()=>{localStorage.removeItem('fg_token');localStorage.removeItem('fg_user');setAuthState(false);window.location.replace('login.html?mode=admin')});
+applyUiPrefs();
 checkAdmin();
 window.addEventListener('pageshow', (event) => { if (event.persisted) checkAdmin(); });

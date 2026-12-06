@@ -7,6 +7,7 @@ router.use(authenticateToken, requireAdmin);
 router.get('/summary', admin.getSummary);
 router.get('/errors', admin.listErrors);
 router.get('/products', admin.listProducts);
+router.get('/products/:id/images', admin.listProductImages);
 router.post('/products', admin.saveProduct);
 router.put('/products/:id', admin.saveProduct);
 router.delete('/products/:id', admin.deleteProduct);
