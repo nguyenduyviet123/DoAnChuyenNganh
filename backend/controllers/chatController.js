@@ -160,7 +160,8 @@ exports.getChatHistory = async (req, res) => {
     const pool = await getPool();
     const result = await pool.request()
       .input('maKh', sql.Int, req.user.maKhachHang)
-      .query(`SELECT tn.MaTinNhan, tn.MaPhien, tn.NguoiGui, tn.NoiDung, tn.ThoiGianGui, tn.LoaiTinNhan
+      .query(`SELECT tn.MaTinNhan, tn.MaPhien, tn.NguoiGui, tn.NoiDung,
+                     CONVERT(VARCHAR(23), tn.ThoiGianGui, 121) AS ThoiGianGui, tn.LoaiTinNhan
               FROM dbo.TIN_NHAN_CHAT tn
               INNER JOIN dbo.PHIEN_CHAT pc ON tn.MaPhien=pc.MaPhien
               WHERE pc.MaKhachHang=@maKh
