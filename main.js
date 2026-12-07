@@ -980,6 +980,7 @@ const Orders = {
   isSubmitting: false,
   addressDataPromise: null,
   activeTransferOrder: null,
+  transferPaymentPollTimer: null,
   orderProductsById: new Map(),
   cancelCountdownInterval: null,
 
@@ -1149,6 +1150,7 @@ const Orders = {
     document.getElementById('btn-success-close')?.addEventListener('click', () => {
       const successModal = document.getElementById('success-modal');
       successModal?.classList.remove('open', 'has-payment-qr', 'is-payment-pending');
+      this.stopTransferPaymentStatusPolling();
       this.activeTransferOrder = null;
       document.body.style.overflow = '';
     });
@@ -1159,11 +1161,13 @@ const Orders = {
         if (action.dataset.paymentAction === 'transfer') this.setTransferPaymentStage('transfer');
         if (action.dataset.paymentAction === 'close') {
           document.getElementById('success-modal')?.classList.remove('open', 'has-payment-qr', 'is-payment-pending');
+          this.stopTransferPaymentStatusPolling();
           this.activeTransferOrder = null;
           document.body.style.overflow = '';
         }
         if (action.dataset.paymentAction === 'orders') {
           document.getElementById('success-modal')?.classList.remove('open', 'has-payment-qr', 'is-payment-pending');
+          this.stopTransferPaymentStatusPolling();
           this.activeTransferOrder = null;
           document.body.style.overflow = '';
           await this.showMyOrdersModal();
@@ -1802,7 +1806,7 @@ const Orders = {
     return id.startsWith('DH') ? id : `DH${id.padStart(4, '0')}`;
   },
 
-  setTransferPaymentStage(stage) {
+  setTransferPaymentStage(stage, paymentStatus) {
     const order = this.activeTransferOrder;
     const modal = document.getElementById('success-modal');
     const orderBox = document.getElementById('success-order-box');
@@ -1810,6 +1814,8 @@ const Orders = {
     if (!order || !modal || !orderBox) return;
 
     modal.dataset.paymentStage = stage;
+    if (stage === 'transfer') this.startTransferPaymentStatusPolling();
+    else this.stopTransferPaymentStatusPolling();
     modal.classList.toggle('is-payment-pending', stage === 'pending');
     const icon = document.querySelector('#success-modal .success-icon-wrap');
     const title = document.getElementById('success-title');
@@ -1844,8 +1850,10 @@ const Orders = {
       `;
     } else if (stage === 'pending') {
       if (icon) icon.innerHTML = '<span class="payment-result-mark" aria-hidden="true">!</span>';
-      if (title) title.textContent = 'Chưa xác nhận được thanh toán';
-      if (message) message.textContent = `Chưa tìm thấy giao dịch khớp với đơn hàng ${orderCode}.`;
+      if (title) title.textContent = paymentStatus === 'Thanh toán thất bại' ? 'Thanh toán thất bại!' : 'Chưa xác nhận được thanh toán';
+      if (message) message.textContent = paymentStatus === 'Thanh toán thất bại'
+        ? `Giao dịch chuyển khoản cho đơn hàng ${orderCode} chưa thành công. Vui lòng kiểm tra lại hoặc liên hệ Fresh Garden để được hỗ trợ.`
+        : `Fresh Garden chưa xác nhận được khoản chuyển cho đơn hàng ${orderCode}.`;
       orderBox.innerHTML = `
         <section class="payment-pending-panel" aria-live="polite">
           <p>Nếu bạn đã chuyển khoản, hãy kiểm tra lại:</p>
@@ -1859,12 +1867,12 @@ const Orders = {
           <button type="button" class="payment-action-primary" data-payment-action="transfer">Trở lại thanh toán</button>
           <a class="payment-action-secondary" href="tel:19002075">Liên hệ hỗ trợ</a>
         </div>
-        <p class="payment-order-status">Trạng thái đơn: <strong>Chờ xác nhận thanh toán</strong></p>
+        <p class="payment-order-status">Trạng thái đơn: <strong>${paymentStatus === 'Thanh toán thất bại' ? 'Thanh toán thất bại' : 'Chờ xác nhận thanh toán'}</strong></p>
       `;
     } else if (stage === 'paid') {
       if (icon) icon.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>';
       if (title) title.textContent = 'Thanh toán thành công!';
-      if (message) message.textContent = 'Fresh Garden đã nhận được khoản thanh toán của bạn.';
+      if (message) message.textContent = `Thanh toán đơn hàng ${orderCode} đã được xác nhận. Fresh Garden đang xử lý đơn hàng của bạn.`;
       orderBox.innerHTML = `
         <section class="payment-receipt" aria-label="Biên lai thanh toán">
           <h4>Biên lai thanh toán</h4>
@@ -1891,6 +1899,37 @@ const Orders = {
     if (dialog) dialog.scrollTop = 0;
   },
 
+  startTransferPaymentStatusPolling() {
+    this.stopTransferPaymentStatusPolling();
+    this.transferPaymentPollTimer = setInterval(async () => {
+      const order = this.activeTransferOrder;
+      const modal = document.getElementById('success-modal');
+      if (!order || !modal?.classList.contains('open') || modal.dataset.paymentStage !== 'transfer') {
+        this.stopTransferPaymentStatusPolling();
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_BASE}/orders/${encodeURIComponent(order.id)}`, {
+          headers: { Authorization: `Bearer ${Auth.getToken()}` },
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success) return;
+
+        const paymentStatus = json.data.TrangThaiThanhToan;
+        if (paymentStatus === 'Đã thanh toán') this.setTransferPaymentStage('paid', paymentStatus);
+        else if (paymentStatus === 'Thanh toán thất bại') this.setTransferPaymentStage('pending', paymentStatus);
+      } catch (_) {
+        // Keep the QR screen open and retry on the next interval.
+      }
+    }, 3000);
+  },
+
+  stopTransferPaymentStatusPolling() {
+    if (this.transferPaymentPollTimer) clearInterval(this.transferPaymentPollTimer);
+    this.transferPaymentPollTimer = null;
+  },
+
   async checkTransferPayment() {
     const order = this.activeTransferOrder;
     if (!order) return;
@@ -1909,7 +1948,7 @@ const Orders = {
       const json = await response.json();
       if (!response.ok || !json.success) throw new Error(json.message || 'Không kiểm tra được trạng thái thanh toán.');
 
-      this.setTransferPaymentStage(json.data.TrangThaiThanhToan === 'Đã thanh toán' ? 'paid' : 'pending');
+      this.setTransferPaymentStage(json.data.TrangThaiThanhToan === 'Đã thanh toán' ? 'paid' : 'pending', json.data.TrangThaiThanhToan);
     } catch (error) {
       showToast(error.message || 'Lỗi kiểm tra trạng thái thanh toán.');
     } finally {
@@ -2075,6 +2114,7 @@ const Orders = {
       const json = await response.json();
       if (!response.ok || !json.success) throw new Error(json.message || 'Không tải được chi tiết đơn hàng');
       const order = json.data;
+
       const panel = document.createElement('div');
       panel.className = 'order-detail-panel';
       panel.innerHTML = `

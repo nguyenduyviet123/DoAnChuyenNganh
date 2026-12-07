@@ -4,15 +4,14 @@
  - Moi loai con co dung 5 san pham va moi san pham co mot anh.
  - Cac anh san pham khong trung URL; URL thuoc CDN Fresh Garden.
  - Ton kho duoc quan ly rieng theo tung san pham tai tung cua hang.
- - File nay DROP va tao lai FreshGardenDB. File phan quyen
+ - Chi khoi tao FreshGardenDB khi database chua ton tai. File phan quyen
    Migration_Admin_Commerce.sql duoc giu rieng.
 */
 
 GO
 IF DB_ID(N'FreshGardenDB') IS NOT NULL
 BEGIN
-  ALTER DATABASE FreshGardenDB SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-  DROP DATABASE FreshGardenDB;
+  THROW 50000, N'FreshGardenDB da ton tai. Dung script migration de cap nhat schema; script khoi tao nay khong ghi de database hien co.', 1;
 END;
 GO
 CREATE DATABASE FreshGardenDB;

@@ -5885,6 +5885,13 @@ input, select, textarea {
   font-size: 20px;
 }
 
+#success-modal.has-payment-qr[data-payment-stage="pending"] .success-title,
+#success-modal.has-payment-qr[data-payment-stage="paid"] .success-title,
+#success-modal.has-payment-qr[data-payment-stage="pending"] .success-msg,
+#success-modal.has-payment-qr[data-payment-stage="paid"] .success-msg {
+  text-align: center;
+}
+
 #success-modal.has-payment-qr[data-payment-stage="pending"] .payment-pending-panel {
   width: min(100%, 440px);
   margin: 6px auto;
