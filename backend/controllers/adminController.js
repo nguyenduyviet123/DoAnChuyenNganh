@@ -72,6 +72,105 @@ exports.listErrors = async (req, res) => {
   catch (error) { fail(res, error, 'listErrors'); }
 };
 
+exports.listCategories = async (req, res) => {
+  try {
+    const pool = await getPool();
+    const [parents, children] = await Promise.all([
+      pool.query('SELECT MaLoaiCha,TenLoaiCha FROM dbo.LOAI_CHA ORDER BY TenLoaiCha'),
+      pool.query(`SELECT lc.MaLoai,lc.MaLoaiCha,lc.TenLoai,COUNT(sp.MaSP) AS SoSanPham
+                  FROM dbo.LOAI_CON lc LEFT JOIN dbo.SAN_PHAM sp ON sp.MaLoai=lc.MaLoai
+                  GROUP BY lc.MaLoai,lc.MaLoaiCha,lc.TenLoai ORDER BY lc.TenLoai`),
+    ]);
+    const data = parents.recordset.map((parent) => ({
+      ...parent,
+      subCategories: children.recordset.filter((child) => child.MaLoaiCha === parent.MaLoaiCha),
+    }));
+    res.json({ success: true, data });
+  } catch (error) { fail(res, error, 'listCategories'); }
+};
+
+exports.saveCategoryParent = async (req, res) => {
+  try {
+    const id = req.params.id ? Number(req.params.id) : null;
+    if (id !== null && (!Number.isInteger(id) || id < 1)) { const error = new Error('Mã danh mục không hợp lệ.'); error.status = 400; throw error; }
+    const name = requiredText(req.body?.name, 'Tên danh mục', 150);
+    const pool = await getPool();
+    const categoryId = id || await nextId(pool, 'LOAI_CHA', 'MaLoaiCha');
+    await pool.request().input('id', sql.Int, categoryId).input('name', sql.NVarChar(150), name)
+      .query(id
+        ? 'UPDATE dbo.LOAI_CHA SET TenLoaiCha=@name WHERE MaLoaiCha=@id'
+        : 'INSERT INTO dbo.LOAI_CHA(MaLoaiCha,TenLoaiCha) VALUES(@id,@name)');
+    res.status(id ? 200 : 201).json({ success: true, data: { MaLoaiCha: categoryId } });
+  } catch (error) { fail(res, error, 'saveCategoryParent'); }
+};
+
+exports.deleteCategoryParent = async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) { const error = new Error('Mã danh mục không hợp lệ.'); error.status = 400; throw error; }
+    const pool = await getPool();
+    const result = await pool.request().input('id', sql.Int, id).query(`
+      IF EXISTS(SELECT 1 FROM dbo.LOAI_CON WHERE MaLoaiCha=@id)
+        SELECT 0 AS deleted
+      ELSE BEGIN
+        DELETE dbo.LOAI_CHA WHERE MaLoaiCha=@id;
+        SELECT @@ROWCOUNT AS deleted;
+      END`);
+    if (!result.recordset[0]?.deleted) { const error = new Error('Danh mục cha còn danh mục con nên chưa thể xóa.'); error.status = 409; throw error; }
+    res.json({ success: true, message: 'Đã xóa danh mục cha.' });
+  } catch (error) { fail(res, error, 'deleteCategoryParent'); }
+};
+
+exports.saveCategoryChild = async (req, res) => {
+  try {
+    const id = req.params.id ? Number(req.params.id) : null;
+    if (id !== null && (!Number.isInteger(id) || id < 1)) { const error = new Error('Mã danh mục không hợp lệ.'); error.status = 400; throw error; }
+    const parentId = Number(req.body?.parentId);
+    if (!Number.isInteger(parentId) || parentId < 1) { const error = new Error('Vui lòng chọn danh mục cha hợp lệ.'); error.status = 400; throw error; }
+    const name = requiredText(req.body?.name, 'Tên danh mục con', 150);
+    const pool = await getPool();
+    const parent = await pool.request().input('id', sql.Int, parentId).query('SELECT MaLoaiCha FROM dbo.LOAI_CHA WHERE MaLoaiCha=@id');
+    if (!parent.recordset.length) { const error = new Error('Danh mục cha không tồn tại.'); error.status = 400; throw error; }
+    const categoryId = id || await nextId(pool, 'LOAI_CON', 'MaLoai');
+    await pool.request().input('id', sql.Int, categoryId).input('parentId', sql.Int, parentId).input('name', sql.NVarChar(150), name)
+      .query(id
+        ? 'UPDATE dbo.LOAI_CON SET MaLoaiCha=@parentId,TenLoai=@name WHERE MaLoai=@id'
+        : 'INSERT INTO dbo.LOAI_CON(MaLoai,MaLoaiCha,TenLoai) VALUES(@id,@parentId,@name)');
+    res.status(id ? 200 : 201).json({ success: true, data: { MaLoai: categoryId } });
+  } catch (error) { fail(res, error, 'saveCategoryChild'); }
+};
+
+exports.deleteCategoryChild = async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) { const error = new Error('Mã danh mục không hợp lệ.'); error.status = 400; throw error; }
+    const pool = await getPool();
+    const result = await pool.request().input('id', sql.Int, id).query(`
+      IF EXISTS(SELECT 1 FROM dbo.SAN_PHAM WHERE MaLoai=@id)
+        SELECT 0 AS deleted
+      ELSE BEGIN
+        DELETE dbo.LOAI_CON WHERE MaLoai=@id;
+        SELECT @@ROWCOUNT AS deleted;
+      END`);
+    if (!result.recordset[0]?.deleted) { const error = new Error('Danh mục con đang được sản phẩm sử dụng nên chưa thể xóa.'); error.status = 409; throw error; }
+    res.json({ success: true, message: 'Đã xóa danh mục con.' });
+  } catch (error) { fail(res, error, 'deleteCategoryChild'); }
+};
+
+exports.listCategoryProducts = async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) { const error = new Error('Mã danh mục không hợp lệ.'); error.status = 400; throw error; }
+    const pool = await getPool();
+    const result = await pool.request().input('id', sql.Int, id).query(`
+      SELECT sp.MaSP,sp.TenSP,sp.DonGia
+      FROM dbo.SAN_PHAM sp
+      WHERE sp.MaLoai=@id
+      ORDER BY sp.TenSP`);
+    res.json({ success: true, data: result.recordset });
+  } catch (error) { fail(res, error, 'listCategoryProducts'); }
+};
+
 exports.listProducts = async (req, res) => {
   try {
     const pool = await getPool();
@@ -80,7 +179,7 @@ exports.listProducts = async (req, res) => {
        (SELECT TOP 1 DuongDan FROM dbo.ANH a WHERE a.MaSP=sp.MaSP ORDER BY MaAnh) AS HinhAnh,
        (SELECT ISNULL(SUM(SoLuongCo),0) FROM dbo.CUAHANG_SANPHAM cs WHERE cs.MaSP=sp.MaSP) AS TongTon
       FROM dbo.SAN_PHAM sp LEFT JOIN dbo.LOAI_CON lc ON lc.MaLoai=sp.MaLoai
-      WHERE @q='%%' OR sp.TenSP LIKE @q ORDER BY sp.MaSP DESC`);
+      WHERE @q='%%' OR sp.TenSP LIKE @q OR CONVERT(NVARCHAR(20),sp.MaSP) LIKE @q ORDER BY sp.MaSP DESC`);
     res.json({ success: true, data: result.recordset });
   } catch (error) { fail(res, error, 'listProducts'); }
 };

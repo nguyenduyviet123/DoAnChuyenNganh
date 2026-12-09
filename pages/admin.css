@@ -1213,6 +1213,100 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+.admin-category-search-wrap {
+  display: grid;
+  grid-template-columns: auto minmax(220px, 1fr);
+  align-items: center;
+  gap: 12px;
+  width: min(620px, 100%);
+}
+
+.admin-category-search-label {
+  color: #5f6c63;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.toolbar .admin-category-search-wrap input {
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-category-search-control {
+  position: relative;
+  z-index: 8;
+  width: 100%;
+}
+
+.admin-category-suggestions {
+  top: calc(100% + 4px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+}
+
+.admin-category-parent-trigger {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.admin-category-parent-trigger:hover b {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-category-parent-trigger small {
+  color: var(--muted);
+}
+
+.admin-category-parent-trigger:focus-visible {
+  border-radius: 4px;
+}
+
+.admin-category-child-row {
+  background: #fcfbf8;
+}
+
+.admin-category-child-row td:first-child > b {
+  display: block;
+  margin-left: 0.5cm;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-category-child-row td:first-child > small {
+  margin-left: 0.5cm;
+}
+
+.admin-category-child-row:hover td:first-child > b,
+.admin-category-child-row:hover td:first-child > small {
+  color: var(--red);
+}
+
+.admin-category-detail > p {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+
+.admin-category-detail > p:first-child {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.admin-category-detail h3 {
+  margin: 22px 0 10px;
+  color: var(--green);
+  font-size: 14px;
+}
+
 .toolbar .admin-product-search-wrap input {
   width: 100%;
   min-width: 0;
@@ -2296,6 +2390,17 @@ body.admin-reduce-motion *::after {
   .toolbar {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .admin-category-search-wrap {
+    width: 100%;
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .admin-category-toolbar > .button {
+    width: 100%;
+    min-height: 42px;
   }
 
   .toolbar input {

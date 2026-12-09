@@ -30,6 +30,12 @@ function bindProductImageFallbacks(root) {
 let activeView = 'overview';
 let productSearchSequence = 0;
 let cachedCategories = [];
+let adminCategoryTree = [];
+let adminCategorySearch = '';
+let activeAdminCategorySuggestion = -1;
+let adminCategorySuggestionsOpen = false;
+let adminCategorySearchApplied = false;
+const expandedAdminCategories = new Set();
 let adminProfile = null;
 let selectedMonth = '';
 let toastTimer;
@@ -41,7 +47,7 @@ async function api(path, options = {}) {
   if (!response.ok || body.success === false) throw new Error(body.message || 'Không thể tải dữ liệu.');
   return body.data;
 }
-function toast(message) { const node = $('#admin-toast'); node.textContent = message; node.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.remove('show'), 2600); }
+function toast(message) { window.alert(String(message ?? '')); }
 function setAuthState(isAdmin, name = '') {
   $('#admin-shell').hidden = !isAdmin;
   if (name) $('#admin-user-name').textContent = name;
@@ -60,7 +66,7 @@ function openModal(title, content) {
 }
 function setView(view) {
   activeView = view;
-  const names = { overview:'Tổng quan',products:'Sản phẩm',orders:'Đơn hàng',customers:'Khách hàng',coupons:'Mã giảm giá',errors:'Nhật ký lỗi',settings:'Cài đặt' };
+  const names = { overview:'Tổng quan',products:'Sản phẩm',categories:'Danh mục',orders:'Đơn hàng',customers:'Khách hàng',coupons:'Mã giảm giá',errors:'Nhật ký lỗi',settings:'Cài đặt' };
   $('#admin-title').textContent = names[view] || names.overview;
   $('#admin-nav').querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('is-active', button.dataset.view === view));
   loadView(view);
@@ -180,6 +186,130 @@ async function renderOverview(month = selectedMonth) {
   }
 }
 async function getCategories() { if (!cachedCategories.length) cachedCategories = await api('/products/categories'); return cachedCategories; }
+async function renderCategories() {
+  adminCategoryTree = await api('/admin/categories');
+  renderAdminCategoryRows();
+}
+function renderAdminCategoryRows() {
+  const normalize = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi-VN');
+  const query = normalize(adminCategorySearch.trim());
+  const filterQuery = adminCategorySearchApplied ? query : '';
+  const parents = adminCategoryTree;
+  const rows = parents.flatMap((parent) => {
+    const parentText = normalize(`${parent.TenLoaiCha} ${parent.MaLoaiCha}`);
+    const parentMatches = !filterQuery || parentText.includes(filterQuery);
+    const matchingChildren = parent.subCategories.filter((child) => normalize(`${child.TenLoai} ${child.MaLoai}`).includes(filterQuery));
+    if (!parentMatches && !matchingChildren.length) return [];
+    const expanded = expandedAdminCategories.has(parent.MaLoaiCha) || Boolean(filterQuery && matchingChildren.length);
+    const parentRow = `<tr class="admin-category-parent-row"><td><button type="button" class="admin-category-parent-trigger" data-toggle-category="${parent.MaLoaiCha}" aria-expanded="${expanded}" aria-label="${expanded ? 'Thu gọn' : 'Mở'} danh mục con của ${esc(parent.TenLoaiCha)}"><b>${esc(parent.TenLoaiCha)}</b><small>#${parent.MaLoaiCha} · Danh mục cha</small></button></td><td>Danh mục cha</td><td>${parent.subCategories.length} danh mục con</td><td><div class="admin-row-actions"><button class="button" data-add-child="${parent.MaLoaiCha}">＋ Danh mục con</button><button class="button" data-edit-parent="${parent.MaLoaiCha}">Sửa</button><button class="button button-danger" data-delete-parent="${parent.MaLoaiCha}">Xóa</button></div></td></tr>`;
+    const visibleChildren = parentMatches && !filterQuery ? parent.subCategories : (parentMatches ? parent.subCategories : matchingChildren);
+    const childRows = expanded ? visibleChildren.map((child) => `<tr class="admin-category-child-row"><td><b>${esc(child.TenLoai)}</b><small>#${child.MaLoai} · ${esc(parent.TenLoaiCha)}</small></td><td>Danh mục con</td><td>${Number(child.SoSanPham)} sản phẩm</td><td><div class="admin-row-actions"><button class="button" data-view-child="${child.MaLoai}">Xem</button><button class="button" data-edit-child="${child.MaLoai}">Sửa</button><button class="button button-danger" data-delete-child="${child.MaLoai}" ${Number(child.SoSanPham) ? 'title="Không thể xóa khi còn sản phẩm thuộc danh mục"' : ''}>Xóa</button></div></td></tr>`) : [];
+    return [parentRow, ...childRows];
+  }).join('');
+  const suggestions = query ? parents.flatMap((parent) => {
+    const parentMatch = normalize(`${parent.TenLoaiCha} ${parent.MaLoaiCha}`).includes(query);
+    const parentSuggestion = parentMatch ? [{ kind: 'parent', id: parent.MaLoaiCha, name: parent.TenLoaiCha, detail: `Danh mục cha · #${parent.MaLoaiCha}` }] : [];
+    const childSuggestions = parent.subCategories
+      .filter((child) => normalize(`${child.TenLoai} ${child.MaLoai}`).includes(query))
+      .map((child) => ({ kind: 'child', id: child.MaLoai, name: child.TenLoai, detail: `${parent.TenLoaiCha} · #${child.MaLoai}` }));
+    return [...parentSuggestion, ...childSuggestions];
+  }).slice(0, 8) : [];
+  const showSuggestions = Boolean(query && adminCategorySuggestionsOpen);
+  const suggestionMarkup = showSuggestions
+    ? (suggestions.length
+      ? suggestions.map((item, index) => `<button type="button" class="admin-product-suggestion" id="admin-category-option-${index}" role="option" aria-selected="${index === activeAdminCategorySuggestion}" data-category-suggestion="${item.kind}" data-category-id="${item.id}"><span class="admin-product-suggestion-name">${esc(item.name)}</span><span class="admin-product-suggestion-meta">${esc(item.detail)}</span></button>`).join('')
+      : '<p class="admin-product-suggestions-empty">Không tìm thấy danh mục phù hợp.</p>')
+    : '';
+  $('#admin-content').innerHTML = `<div class="toolbar admin-category-toolbar"><div class="admin-category-search-wrap"><label class="admin-category-search-label" for="admin-category-search">Tìm danh mục</label><div class="admin-category-search-control"><input id="admin-category-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="${showSuggestions}" aria-controls="admin-category-suggestions" placeholder="Nhập tên hoặc mã danh mục…" value="${esc(adminCategorySearch)}"><div class="admin-product-suggestions admin-category-suggestions" id="admin-category-suggestions" role="listbox" aria-label="Gợi ý danh mục" ${showSuggestions ? '' : 'hidden'}>${suggestionMarkup}</div></div></div><button class="button button-primary" id="add-category-parent">＋ Thêm danh mục cha</button></div>${table(['Danh mục','Cấp','Liên kết','Thao tác'], rows, filterQuery ? 'Không tìm thấy danh mục phù hợp.' : 'Chưa có danh mục.')}`;
+  $('#admin-category-search').addEventListener('input', (event) => { const cursor = event.target.selectionStart; adminCategorySearch = event.target.value; activeAdminCategorySuggestion = -1; adminCategorySuggestionsOpen = Boolean(adminCategorySearch.trim()); adminCategorySearchApplied = false; renderAdminCategoryRows(); const next = $('#admin-category-search'); next.focus({ preventScroll: true }); next.setSelectionRange(cursor, cursor); });
+  $('#admin-category-search').addEventListener('keydown', (event) => {
+    const options = [...$('#admin-category-suggestions').querySelectorAll('[data-category-suggestion]')];
+    if (!options.length) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      activeAdminCategorySuggestion = activeAdminCategorySuggestion < 0
+        ? (event.key === 'ArrowDown' ? 0 : options.length - 1)
+        : (activeAdminCategorySuggestion + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      options.forEach((option, index) => option.setAttribute('aria-selected', String(index === activeAdminCategorySuggestion)));
+      event.currentTarget.setAttribute('aria-activedescendant', options[activeAdminCategorySuggestion].id);
+    } else if (event.key === 'Enter' && activeAdminCategorySuggestion >= 0) {
+      event.preventDefault();
+      options[activeAdminCategorySuggestion].click();
+    } else if (event.key === 'Escape') {
+      adminCategorySuggestionsOpen = false;
+      $('#admin-category-suggestions').hidden = true;
+      event.currentTarget.setAttribute('aria-expanded', 'false');
+      event.currentTarget.removeAttribute('aria-activedescendant');
+    }
+  });
+  $('#admin-content').querySelectorAll('[data-category-suggestion]').forEach((button) => button.onclick = () => {
+    const id = Number(button.dataset.categoryId);
+    const kind = button.dataset.categorySuggestion;
+    const parent = parents.find((item) => kind === 'parent' ? Number(item.MaLoaiCha) === id : item.subCategories.some((child) => Number(child.MaLoai) === id));
+    const category = kind === 'parent' ? parent : parent?.subCategories.find((child) => Number(child.MaLoai) === id);
+    if (!category) return;
+    adminCategorySearch = kind === 'parent' ? category.TenLoaiCha : category.TenLoai;
+    activeAdminCategorySuggestion = -1;
+    adminCategorySuggestionsOpen = false;
+    adminCategorySearchApplied = true;
+    renderAdminCategoryRows();
+    const next = $('#admin-category-search');
+    next.focus({ preventScroll: true });
+    next.setSelectionRange(next.value.length, next.value.length);
+  });
+  $('#add-category-parent').onclick = () => editAdminCategory('parent', null, parents);
+  $('#admin-content').querySelectorAll('[data-toggle-category]').forEach((button) => button.onclick = () => {
+    const id = Number(button.dataset.toggleCategory);
+    if (expandedAdminCategories.has(id)) expandedAdminCategories.delete(id); else expandedAdminCategories.add(id);
+    renderAdminCategoryRows();
+  });
+  $('#admin-content').querySelectorAll('[data-add-child]').forEach((button) => button.onclick = () => editAdminCategory('child', null, parents, Number(button.dataset.addChild)));
+  $('#admin-content').querySelectorAll('[data-edit-parent]').forEach((button) => button.onclick = () => editAdminCategory('parent', parents.find((item) => Number(item.MaLoaiCha) === Number(button.dataset.editParent)), parents));
+  $('#admin-content').querySelectorAll('[data-edit-child]').forEach((button) => {
+    const child = parents.flatMap((parent) => parent.subCategories).find((item) => Number(item.MaLoai) === Number(button.dataset.editChild));
+    button.onclick = () => editAdminCategory('child', child, parents);
+  });
+  $('#admin-content').querySelectorAll('[data-view-child]').forEach((button) => button.onclick = () => {
+    const child = parents.flatMap((parent) => parent.subCategories).find((item) => Number(item.MaLoai) === Number(button.dataset.viewChild));
+    const parent = parents.find((item) => Number(item.MaLoaiCha) === Number(child?.MaLoaiCha));
+    if (child && parent) viewAdminCategory(child, parent);
+  });
+  $('#admin-content').querySelectorAll('[data-delete-parent]').forEach((button) => button.onclick = async () => {
+    if (!confirm('Xóa danh mục cha này? Danh mục cha chỉ xóa được khi không còn danh mục con.')) return;
+    try { await api(`/admin/categories/parents/${button.dataset.deleteParent}`, { method: 'DELETE' }); cachedCategories = []; toast('Đã xóa danh mục cha.'); renderCategories(); }
+    catch (error) { toast(error.message); }
+  });
+  $('#admin-content').querySelectorAll('[data-delete-child]').forEach((button) => button.onclick = async () => {
+    if (!confirm('Xóa danh mục con này? Danh mục đang được sản phẩm sử dụng sẽ không thể xóa.')) return;
+    try { await api(`/admin/categories/children/${button.dataset.deleteChild}`, { method: 'DELETE' }); cachedCategories = []; toast('Đã xóa danh mục con.'); renderCategories(); }
+    catch (error) { toast(error.message); }
+  });
+}
+async function viewAdminCategory(child, parent) {
+  try {
+    const products = await api(`/admin/categories/children/${child.MaLoai}/products`);
+    openModal('Chi tiết danh mục con', `<div class="admin-category-detail"><p><b>${esc(child.TenLoai)}</b> <span>#${child.MaLoai}</span></p><p>Danh mục cha: ${esc(parent.TenLoaiCha)}</p><h3>Sản phẩm thuộc danh mục (${products.length})</h3>${table(['Mã sản phẩm','Tên sản phẩm','Giá bán'], products.map((product) => `<tr><td>#${product.MaSP}</td><td>${esc(product.TenSP)}</td><td>${money(product.DonGia)}</td></tr>`).join(''), 'Danh mục chưa có sản phẩm.')}</div>`);
+  } catch (error) { toast(error.message); }
+}
+function editAdminCategory(kind, category, parents, defaultParentId = null) {
+  const isParent = kind === 'parent';
+  const title = category ? (isParent ? 'Sửa danh mục cha' : 'Sửa danh mục con') : (isParent ? 'Thêm danh mục cha' : 'Thêm danh mục con');
+  const parentOptions = parents.map((parent) => `<option value="${parent.MaLoaiCha}" ${(Number(category?.MaLoaiCha || defaultParentId) === Number(parent.MaLoaiCha)) ? 'selected' : ''}>${esc(parent.TenLoaiCha)}</option>`).join('');
+  const modal = openModal(title, `<form id="admin-category-form" class="admin-form">${isParent ? '' : `<label class="wide">Danh mục cha<select name="parentId" required><option value="">Chọn danh mục cha</option>${parentOptions}</select></label>`}<label class="wide">Tên danh mục<input name="name" maxlength="150" value="${esc(isParent ? category?.TenLoaiCha || '' : category?.TenLoai || '')}" required></label><div class="form-error wide" id="admin-category-error"></div><div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu danh mục</button></div></form>`);
+  modal.querySelector('#admin-category-form').onsubmit = async (event) => {
+    event.preventDefault();
+    const form = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const endpoint = isParent ? 'parents' : 'children';
+    const path = `/admin/categories/${endpoint}${category ? `/${isParent ? category.MaLoaiCha : category.MaLoai}` : ''}`;
+    try {
+      await api(path, { method: category ? 'PUT' : 'POST', body: JSON.stringify(form) });
+      cachedCategories = [];
+      modal.hidden = true;
+      toast('Đã lưu danh mục.');
+      renderCategories();
+    } catch (error) { window.alert(error.message); }
+  };
+}
 async function renderProducts(query = '') {
   const requestId = ++productSearchSequence;
   const previousInput = $('#admin-product-search');
@@ -192,7 +322,7 @@ async function renderProducts(query = '') {
   const suggestionMarkup = query
     ? (rows.length ? rows.slice(0, 7).map((p, index) => `<button type="button" class="admin-product-suggestion" id="admin-product-option-${index}" role="option" aria-selected="false" data-suggestion-id="${p.MaSP}"><span class="admin-product-suggestion-name">${esc(p.TenSP)}</span><span class="admin-product-suggestion-meta">#${p.MaSP} · ${esc(p.TenLoai || 'Chưa phân loại')} · ${money(p.DonGia)}</span></button>`).join('') : '<p class="admin-product-suggestions-empty">Không tìm thấy sản phẩm phù hợp.</p>')
     : '';
-  $('#admin-content').innerHTML = `<div class="toolbar"><div class="admin-product-search-wrap"><label class="admin-product-search-label" for="admin-product-search">Tìm sản phẩm</label><input id="admin-product-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="${Boolean(query)}" aria-controls="admin-product-suggestions" placeholder="Nhập tên sản phẩm…" value="${esc(query)}"><div class="admin-product-suggestions" id="admin-product-suggestions" role="listbox" aria-label="Gợi ý sản phẩm" ${query ? '' : 'hidden'}>${suggestionMarkup}</div></div><div class="toolbar-actions"><button class="button button-primary" id="add-product">＋ Thêm sản phẩm</button></div></div>${table(['Sản phẩm','Giá bán','Tồn kho','Ảnh đại diện','Thao tác'],lines,'Không tìm thấy sản phẩm phù hợp.')}`;
+  $('#admin-content').innerHTML = `<div class="toolbar"><div class="admin-product-search-wrap"><label class="admin-product-search-label" for="admin-product-search">Tìm sản phẩm</label><input id="admin-product-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="${Boolean(query)}" aria-controls="admin-product-suggestions" placeholder="Nhập tên hoặc mã sản phẩm…" value="${esc(query)}"><div class="admin-product-suggestions" id="admin-product-suggestions" role="listbox" aria-label="Gợi ý sản phẩm" ${query ? '' : 'hidden'}>${suggestionMarkup}</div></div><div class="toolbar-actions"><button class="button button-primary" id="add-product">＋ Thêm sản phẩm</button></div></div>${table(['Sản phẩm','Giá bán','Tồn kho','Ảnh đại diện','Thao tác'],lines,'Không tìm thấy sản phẩm phù hợp.')}`;
   bindProductImageFallbacks($('#admin-content'));
   const input = $('#admin-product-search');
   const suggestionBox = $('#admin-product-suggestions');
@@ -321,7 +451,7 @@ async function editProduct(product, categories) {
   renderImages();
   modal.querySelector('#add-product-image').onclick = addImage;
   imageUrlInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); addImage(); } });
-  modal.querySelector('#product-admin-form').onsubmit = async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const body = Object.fromEntries(form.entries()); body.hinhAnh = [...productImages]; try { await api(product ? `/admin/products/${product.MaSP}` : '/admin/products',{method:product?'PUT':'POST',body:JSON.stringify(body)}); modal.hidden=true; toast('Đã lưu sản phẩm.'); renderProducts(); } catch(error) { $('#product-form-error',modal).textContent=error.message; } };
+  modal.querySelector('#product-admin-form').onsubmit = async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const body = Object.fromEntries(form.entries()); body.hinhAnh = [...productImages]; try { await api(product ? `/admin/products/${product.MaSP}` : '/admin/products',{method:product?'PUT':'POST',body:JSON.stringify(body)}); modal.hidden=true; toast('Đã lưu sản phẩm.'); renderProducts(); } catch(error) { window.alert(error.message); } };
 }
 async function renderOrders() {
   const orders = await api('/admin/orders');
@@ -351,7 +481,7 @@ async function renderCoupons() {
 function editCoupon(coupon) {
   const date = (v) => v ? new Date(v).toISOString().slice(0,10) : '';
   const modal=openModal(coupon?'Cập nhật mã giảm giá':'Tạo mã giảm giá',`<form id="coupon-form" class="admin-form"><label>Mã ưu đãi<input name="tenMaGG" maxlength="100" value="${esc(coupon?.TenMaGG||'')}" required></label><label>Kiểu giảm<select name="loaiGiam"><option value="TIEN" ${coupon?.LoaiGiam!=='PHAN_TRAM'?'selected':''}>Số tiền (₫)</option><option value="PHAN_TRAM" ${coupon?.LoaiGiam==='PHAN_TRAM'?'selected':''}>Phần trăm (%)</option></select></label><label>Mức giảm<input name="giaTriGiam" type="number" min="0" step="1" value="${Number(coupon?.GiaTriGiam||30000)}" required></label><label>Số lượt sử dụng<input name="soLuong" type="number" min="0" value="${Number(coupon?.SoLuong||0)}" required></label><label>Ngày bắt đầu<input name="ngayBatDau" type="date" value="${date(coupon?.NgayBatDau)}" required></label><label>Ngày kết thúc<input name="ngayKetThuc" type="date" value="${date(coupon?.NgayKetThuc)}" required></label><label>Đơn tối thiểu (₫)<input name="donToiThieu" type="number" min="0" value="${Number(coupon?.DonToiThieu||0)}"></label><label>Trạng thái<select name="trangThai"><option ${coupon?.TrangThai!=='Tạm dừng'?'selected':''}>Đang áp dụng</option><option ${coupon?.TrangThai==='Tạm dừng'?'selected':''}>Tạm dừng</option></select></label><label class="wide">Mô tả<textarea name="moTa" maxlength="300">${esc(coupon?.MoTa||'')}</textarea></label><div class="form-error wide" id="coupon-form-error"></div><div class="admin-form-footer"><button class="button" type="button" data-close-modal>Hủy</button><button class="button button-primary" type="submit">Lưu mã</button></div></form>`);
-  modal.querySelector('#coupon-form').onsubmit=async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget).entries());try{await api(coupon?`/admin/coupons/${coupon.MaGiamGia}`:'/admin/coupons',{method:coupon?'PUT':'POST',body:JSON.stringify(body)});modal.hidden=true;toast('Đã lưu mã giảm giá.');renderCoupons()}catch(e){$('#coupon-form-error',modal).textContent=e.message}};
+  modal.querySelector('#coupon-form').onsubmit=async(event)=>{event.preventDefault();const body=Object.fromEntries(new FormData(event.currentTarget).entries());try{await api(coupon?`/admin/coupons/${coupon.MaGiamGia}`:'/admin/coupons',{method:coupon?'PUT':'POST',body:JSON.stringify(body)});modal.hidden=true;toast('Đã lưu mã giảm giá.');renderCoupons()}catch(e){window.alert(e.message)}};
 }
 const UI_PREFS_KEY = 'fg_admin_ui_prefs';
 function loadUiPrefs() {
@@ -499,14 +629,14 @@ function editAdminProfile() {
       renderSettings();
       toast('Đã lưu thông tin quản trị viên vào hệ thống.');
     } catch (error) {
-      $('#admin-profile-error', modal).textContent = error.message;
+      window.alert(error.message);
     }
   };
 }
 async function loadView(view) {
   $('#admin-content').innerHTML='<div class="loading">Đang tải dữ liệu…</div>';
-  try { if(view==='overview') await renderOverview(); else if(view==='products') await renderProducts(); else if(view==='orders') await renderOrders(); else if(view==='customers') await renderCustomers(); else if(view==='coupons') await renderCoupons(); else if(view==='errors') await renderErrors(); else if(view==='settings') renderSettings(); }
-  catch(error) { $('#admin-content').innerHTML=`<div class="panel empty">${esc(error.message)}<br><button class="button" id="retry-view" style="margin-top:14px">Thử lại</button></div>`; $('#retry-view').onclick=()=>loadView(view); }
+  try { if(view==='overview') await renderOverview(); else if(view==='products') await renderProducts(); else if(view==='categories') await renderCategories(); else if(view==='orders') await renderOrders(); else if(view==='customers') await renderCustomers(); else if(view==='coupons') await renderCoupons(); else if(view==='errors') await renderErrors(); else if(view==='settings') renderSettings(); }
+  catch(error) { window.alert(error.message); $('#admin-content').innerHTML=`<div class="panel empty">Không thể tải dữ liệu.<br><button class="button" id="retry-view" style="margin-top:14px">Thử lại</button></div>`; $('#retry-view').onclick=()=>loadView(view); }
 }
 async function checkAdmin() {
   if (!token()) {

@@ -15,6 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="chatbot.css" />
+  <link rel="stylesheet" href="floating-actions.css" />
 </head>
 <body>
   <div id="route-loading" role="status" aria-live="polite">
@@ -24,6 +25,7 @@
 
   <!-- ===== TOPBAR ===== -->
   <aside class="topbar" id="topbar">
+    <div class="topbar-marquee-track">
     <div class="topbar-inner container">
       <div class="topbar-item">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13" rx="2"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
@@ -39,6 +41,23 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
         <span>Mở cửa: 07:00 – 21:30 hàng ngày</span>
       </div>
+    </div>
+    <div class="topbar-inner container" aria-hidden="true">
+      <div class="topbar-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13" rx="2"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+        <span>Giao hàng đặc quyền nội thành Hà Nội trong 2 giờ</span>
+      </div>
+      <div class="topbar-divider"></div>
+      <div class="topbar-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.81a19.79 19.79 0 01-3.07-8.63A2 2 0 012 1h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 8.09a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
+        <span>Hotline tư vấn: <strong>1900 2075</strong></span>
+      </div>
+      <div class="topbar-divider"></div>
+      <div class="topbar-item">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Mở cửa: 07:00 – 21:30 hàng ngày</span>
+      </div>
+    </div>
     </div>
   </aside>
 
@@ -608,7 +627,7 @@
     <a href="tel:19002075" class="fab fab-phone" id="fab-phone" aria-label="Gọi hotline tư vấn">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.81a19.79 19.79 0 01-3.07-8.63A2 2 0 012 1h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 8.09a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
     </a>
-    <button class="fab fab-top" id="fab-top" aria-label="Lên đầu trang">
+    <button class="fab fab-toggle" id="fab-toggle" aria-label="Thu gọn nút liên hệ" aria-controls="floating-actions" aria-expanded="true">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"><polyline points="18 15 12 9 6 15"/></svg>
     </button>
   </div>
@@ -1011,5 +1030,6 @@
 
   <script src="main.js"></script>
   <script src="chatbot.js"></script>
+  <script src="floating-actions.js"></script>
 </body>
 </html>

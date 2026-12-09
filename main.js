@@ -2146,8 +2146,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const header = document.getElementById('header');
   window.addEventListener('scroll', () => {
     header?.classList.toggle('scrolled', window.scrollY > 40);
-    const fabTop = document.getElementById('fab-top');
-    if (fabTop) fabTop.style.opacity = window.scrollY > 300 ? '1' : '0';
   });
 
   // ---- Search Overlay Toggle ----
@@ -2330,14 +2328,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('slide-next')?.addEventListener('click', () => changeSlide(1));
   dots.forEach(dot => dot.addEventListener('click', () => { goToSlide(+dot.dataset.idx); resetTimer(); }));
   resetTimer();
-
-  // ---- Scroll-to-top FAB ----
-  const fabTop = document.getElementById('fab-top');
-  if (fabTop) {
-    fabTop.style.opacity = '0';
-    fabTop.style.transition = 'opacity .3s';
-    fabTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
-  }
 
   // ---- Cart Sidebar Toggle ----
   document.getElementById('cart-btn')?.addEventListener('click', () => { window.location.href = 'pages/cart.html'; });

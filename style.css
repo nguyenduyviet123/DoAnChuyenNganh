@@ -141,14 +141,34 @@ input, select, textarea {
   padding: 8px 0;
   border-bottom: 1px solid rgba(197, 160, 89, 0.2);
   letter-spacing: 0.3px;
+  overflow: hidden;
+}
+
+.topbar-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: topbar-marquee 28s linear infinite;
+}
+
+.topbar:hover .topbar-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes topbar-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 
 .topbar-inner {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 20px;
-  flex-wrap: wrap;
+  justify-content: space-evenly;
+  gap: 0;
+  flex: 0 0 min(100vw, 1240px);
+  width: min(100vw, 1240px);
+  max-width: none;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .topbar-item {
