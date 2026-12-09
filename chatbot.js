@@ -536,7 +536,7 @@ class FreshGardenChatbot {
       message: message,
       // Gửi một số lượt trước làm ngữ cảnh để AI hiểu các câu nối tiếp.
       // Backend sẽ lọc thông tin cá nhân trước khi tạo prompt cho Gemini.
-      history: this.history.slice(0, -1).slice(-6).map((entry) => ({
+      history: this.history.slice(0, -1).slice(-20).map((entry) => ({
         sender: entry.sender,
         text: entry.text,
       })),

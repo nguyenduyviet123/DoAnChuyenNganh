@@ -144,9 +144,9 @@ function findStockProduct(question, history, products) {
 
 function sanitizeConversationHistory(history) {
   if (!Array.isArray(history)) return [];
-  return history.slice(-6).flatMap((entry) => {
+  return history.slice(-20).flatMap((entry) => {
     if (!entry || !['user', 'bot'].includes(entry.sender) || typeof entry.text !== 'string') return [];
-    const text = removeCustomerDetails(entry.text).trim().slice(0, 400);
+    const text = removeCustomerDetails(entry.text).trim();
     return text ? [{ role: entry.sender === 'user' ? 'Khách hàng' : 'Trợ lý', text }] : [];
   });
 }
@@ -271,7 +271,12 @@ async function generateBotReply(userMessage, conversationHistory = []) {
   const safeHistory = sanitizeConversationHistory(conversationHistory);
   const historyContext = safeHistory.map((entry) => `${entry.role}: ${entry.text}`).join('\n');
   const normalizedQuestion = normalizeProductText(safeQuestion);
-  const isContextOnlyFollowUp = /(?:cai do|loai do|loai vua noi|san pham do|no|loai nay|cai nay)/u.test(normalizedQuestion);
+  const latestAssistantMessage = [...safeHistory].reverse().find((entry) => entry.role === 'Trợ lý');
+  const isShortReplyReferencingAssistant = normalizedQuestion.split(' ').length <= 3
+    && normalizedQuestion.length >= 3
+    && normalizeProductText(latestAssistantMessage?.text).includes(normalizedQuestion);
+  const isContextOnlyFollowUp = /(?:cai do|loai do|loai vua noi|san pham do|no|loai nay|cai nay)/u.test(normalizedQuestion)
+    || isShortReplyReferencingAssistant;
   const productSearchContext = isContextOnlyFollowUp
     ? [historyContext, `Khách hàng: ${safeQuestion}`].filter(Boolean).join('\n')
     : safeQuestion;
@@ -326,9 +331,7 @@ async function generateBotReply(userMessage, conversationHistory = []) {
   }
   const menuOverview = products.map((p) => {
     const category = [p.NhomLon, p.DanhMuc].filter(Boolean).join(' > ') || 'Bánh tươi';
-    const stock = Math.max(0, Number(p.TonKho) || 0);
-    const stockLabel = stock > 0 ? `${stock} ${p.DonViTinh || 'cái'}` : 'hết hàng (0)';
-    return `- ${p.TenSP}: ${Number(p.DonGia || 0).toLocaleString('vi-VN')}đ (${category}); tồn kho: ${stockLabel}${p.KichThuoc ? `; kích thước: ${p.KichThuoc}` : ''}${p.MoTa ? `; mô tả: ${p.MoTa}` : ''}`;
+    return `- ${p.TenSP}: ${Number(p.DonGia || 0).toLocaleString('vi-VN')}đ (${category})`;
   }).join('\n');
 
   if (!genAI) genAI = new GoogleGenAI({ apiKey });
@@ -337,7 +340,7 @@ Dựa vào ngữ cảnh hội thoại gần nhất đã được lọc thông ti
 - Nếu có danh sách danh mục con từ SQL, hãy dựa vào đó để trả lời câu hỏi khái quát về danh mục cha. Không tự thêm danh mục khác hoặc chuyển sang nhóm sản phẩm khác.
 - Khi khách hỏi về một danh mục cụ thể, chỉ tư vấn các sản phẩm có trong danh sách SQL thuộc danh mục đó; không đề xuất sản phẩm ở danh mục khác.
 - Với câu hỏi sản phẩm có tồn kho nhiều/ít nhất, SQL đã xác định sẵn mức tồn kho cực trị. Hãy trả lời dựa trên các sản phẩm trong danh sách kết quả này và không tự tính lại hoặc đổi sang sản phẩm khác.
-- Chỉ nêu sản phẩm, giá, kích thước và tồn kho nếu các dữ kiện đó có trong danh sách SQL. Không tự suy đoán hoặc bịa dữ liệu.
+- Khi tư vấn sản phẩm thông thường, chỉ nêu tên sản phẩm và giá nếu có trong dữ liệu SQL. Không nêu kích thước, khối lượng hoặc tồn kho.
 - Nếu tồn kho ghi "hết hàng (0)", nói rõ sản phẩm hiện hết hàng. Không khẳng định còn hàng nếu dữ liệu không thể hiện điều đó.
 - Nếu không có sản phẩm liên quan trong danh sách hoặc thiếu thông tin để trả lời, hãy nói rõ và hướng dẫn khách liên hệ Hotline ${HOTLINE}.
 
