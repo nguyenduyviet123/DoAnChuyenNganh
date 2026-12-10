@@ -399,6 +399,13 @@ async function changeCartQuantity(id, quantity, control) {
         message.textContent = `Bánh không đủ số lượng. Hiện còn ${stock} cái`;
         message.hidden = false;
       }
+      const checkoutButton = cartPageRoot.querySelector('[data-cart-checkout]');
+      if (checkoutButton) checkoutButton.disabled = true;
+      const status = cartPageRoot.querySelector('#cart-inventory-status');
+      if (status) {
+        status.hidden = false;
+        status.textContent = 'Có sản phẩm vượt tồn kho. Vui lòng giảm số lượng để tiếp tục thanh toán.';
+      }
       return;
     }
     if (localStorage.getItem('fg_token')) {
