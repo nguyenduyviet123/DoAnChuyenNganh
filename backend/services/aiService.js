@@ -275,7 +275,9 @@ async function generateBotReply(userMessage, conversationHistory = []) {
   const isShortReplyReferencingAssistant = normalizedQuestion.split(' ').length <= 3
     && normalizedQuestion.length >= 3
     && normalizeProductText(latestAssistantMessage?.text).includes(normalizedQuestion);
+  const isDescriptionFollowUp = /(?:mo ta|chi tiet|noi ro|gioi thieu)/u.test(normalizedQuestion);
   const isContextOnlyFollowUp = /(?:cai do|loai do|loai vua noi|san pham do|no|loai nay|cai nay)/u.test(normalizedQuestion)
+    || isDescriptionFollowUp
     || isShortReplyReferencingAssistant;
   const productSearchContext = isContextOnlyFollowUp
     ? [historyContext, `Khách hàng: ${safeQuestion}`].filter(Boolean).join('\n')
@@ -331,7 +333,7 @@ async function generateBotReply(userMessage, conversationHistory = []) {
   }
   const menuOverview = products.map((p) => {
     const category = [p.NhomLon, p.DanhMuc].filter(Boolean).join(' > ') || 'Bánh tươi';
-    return `- ${p.TenSP}: ${Number(p.DonGia || 0).toLocaleString('vi-VN')}đ (${category})`;
+    return `- ${p.TenSP}: ${Number(p.DonGia || 0).toLocaleString('vi-VN')}đ (${category})${p.MoTa ? ` — Mô tả: ${p.MoTa}` : ''}`;
   }).join('\n');
 
   if (!genAI) genAI = new GoogleGenAI({ apiKey });
@@ -340,7 +342,7 @@ Dựa vào ngữ cảnh hội thoại gần nhất đã được lọc thông ti
 - Nếu có danh sách danh mục con từ SQL, hãy dựa vào đó để trả lời câu hỏi khái quát về danh mục cha. Không tự thêm danh mục khác hoặc chuyển sang nhóm sản phẩm khác.
 - Khi khách hỏi về một danh mục cụ thể, chỉ tư vấn các sản phẩm có trong danh sách SQL thuộc danh mục đó; không đề xuất sản phẩm ở danh mục khác.
 - Với câu hỏi sản phẩm có tồn kho nhiều/ít nhất, SQL đã xác định sẵn mức tồn kho cực trị. Hãy trả lời dựa trên các sản phẩm trong danh sách kết quả này và không tự tính lại hoặc đổi sang sản phẩm khác.
-- Khi tư vấn sản phẩm thông thường, chỉ nêu tên sản phẩm và giá nếu có trong dữ liệu SQL. Không nêu kích thước, khối lượng hoặc tồn kho.
+- Khi khách gọi tên hoặc hỏi về một sản phẩm cụ thể, hãy nêu tên, giá và kèm mô tả của đúng sản phẩm nếu dữ liệu SQL có cung cấp; không tự thêm thông tin. Với câu hỏi danh mục chung, chỉ nêu tên và giá. Không nêu kích thước, khối lượng hoặc tồn kho.
 - Nếu tồn kho ghi "hết hàng (0)", nói rõ sản phẩm hiện hết hàng. Không khẳng định còn hàng nếu dữ liệu không thể hiện điều đó.
 - Nếu không có sản phẩm liên quan trong danh sách hoặc thiếu thông tin để trả lời, hãy nói rõ và hướng dẫn khách liên hệ Hotline ${HOTLINE}.
 
