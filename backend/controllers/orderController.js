@@ -374,7 +374,7 @@ exports.validateDiscount = async (req, res) => {
 exports.createOrder = async (req, res) => {
   try {
     const maKhachHang = req.user.maKhachHang;
-    const { maDiaChi, maGiamGia, phuongThucThanhToan, ghiChu, htVanChuyen = 'Giao hàng tiêu chuẩn' } = req.body;
+    const { maDiaChi, maGiamGia, phuongThucThanhToan, ngayNhanHang, khungGioNhan, ghiChu, htVanChuyen = 'Giao hàng tiêu chuẩn' } = req.body;
 
     if (!maDiaChi) {
       return res.status(400).json({
@@ -464,11 +464,13 @@ exports.createOrder = async (req, res) => {
       reqDh.input('tongTien', sql.Decimal(18, 2), tongTien);
       reqDh.input('htVc', sql.NVarChar(100), htVanChuyen);
       reqDh.input('htTt', sql.NVarChar(100), phuongThuc);
+      reqDh.input('ngayNhanHang', sql.Date, ngayNhanHang || null);
+      reqDh.input('khungGioNhan', sql.NVarChar(50), khungGioNhan || null);
       reqDh.input('ghiChu', sql.NVarChar(300), ghiChu || 'Đặt qua website');
 
       await reqDh.query(`
-        INSERT INTO dbo.DON_HANG (MaDH, MaDiaChi, MaGiamGia, MaKhachHang, TT_GiaoHang, TongTien, HT_VanChuyen, HT_ThanhToan, ThoiGianDat, GhiChu)
-        VALUES (@maDh, @maDc, @maGg, @maKh, @ttGiao, @tongTien, @htVc, @htTt, SYSDATETIME(), @ghiChu)
+        INSERT INTO dbo.DON_HANG (MaDH, MaDiaChi, MaGiamGia, MaKhachHang, TT_GiaoHang, TongTien, HT_VanChuyen, HT_ThanhToan, ThoiGianDat, NgayNhanHang, KhungGioNhan, GhiChu)
+        VALUES (@maDh, @maDc, @maGg, @maKh, @ttGiao, @tongTien, @htVc, @htTt, SYSDATETIME(), @ngayNhanHang, @khungGioNhan, @ghiChu)
       `);
 
       // Insert DH_SP (Chi tiết từng món trong đơn)
@@ -565,6 +567,8 @@ exports.getMyOrders = async (req, res) => {
           dh.TT_GiaoHang,
           dh.HT_ThanhToan,
           dh.ThoiGianDat,
+          dh.NgayNhanHang,
+          dh.KhungGioNhan,
           MAX(CASE WHEN dh.TT_GiaoHang = N'Đang xử lý' AND DATEADD(MINUTE, 2, dh.ThoiGianDat) > SYSDATETIME()
             THEN DATEDIFF(SECOND, SYSDATETIME(), DATEADD(MINUTE, 2, dh.ThoiGianDat)) ELSE 0 END) AS SoGiayHuyConLai,
           dc.DiaChi,
@@ -577,7 +581,8 @@ exports.getMyOrders = async (req, res) => {
         WHERE dh.MaKhachHang = @maKh
         GROUP BY 
           dh.MaDH, dh.TongTien, dh.TT_GiaoHang, dh.HT_ThanhToan, 
-          dh.ThoiGianDat, dc.DiaChi, dc.NguoiNhan, dc.SoDT
+          dh.ThoiGianDat, dh.NgayNhanHang, dh.KhungGioNhan,
+          dc.DiaChi, dc.NguoiNhan, dc.SoDT
         ORDER BY dh.ThoiGianDat DESC
       `);
 

@@ -68,9 +68,9 @@
 .cart-summary-total{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 2px;color:#566168;font-size:12px}
 .cart-summary-total strong{color:#b2483d;font-size:19px;font-weight:500;white-space:nowrap}
 .cart-vat-note{margin:0 0 22px;color:#9aa1a4;font-size:10px;font-style:italic;text-align:right}
-.cart-checkout-button{width:100%;min-height:52px;border:0;background:#10252b;color:#fff;font:500 16px "Be Vietnam Pro",sans-serif;cursor:pointer;transition:background .18s,transform .18s}
-.cart-checkout-button:hover{background:#294b37;transform:translateY(-1px)}
-.cart-checkout-button:disabled{background:#a9b0b2;color:#f7f8f8;cursor:not-allowed;transform:none}
+.cart-checkout-button{width:100%;min-height:52px;border:0;background:#10252b;color:#fff;font:500 16px "Be Vietnam Pro",sans-serif;cursor:pointer;transition:background .18s,box-shadow .18s}
+.cart-checkout-button:hover{background:#294b37;box-shadow:0 4px 12px rgba(25,54,42,.14)}
+.cart-checkout-button:disabled{background:#a9b0b2;color:#f7f8f8;cursor:not-allowed}
 .cart-checkout-help{margin:12px 0 0;color:#7d878b;font-size:10px;line-height:1.55}
 
 @media(max-width:1050px){

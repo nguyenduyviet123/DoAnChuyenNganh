@@ -281,7 +281,7 @@ exports.deleteProduct = async (req, res) => {
 };
 
 exports.listOrders = async (req, res) => {
-  try { const pool = await getPool(); const result = await pool.query(`SELECT TOP 300 dh.MaDH,dh.TT_GiaoHang,dh.TongTien,dh.ThoiGianDat,dh.HT_ThanhToan,tt.MaThanhToan,tt.TrangThai AS TrangThaiThanhToan,kh.TenKhachHang,kh.SoDT,dc.NguoiNhan,dc.DiaChi FROM dbo.DON_HANG dh JOIN dbo.KHACH_HANG kh ON kh.MaKhachHang=dh.MaKhachHang JOIN dbo.DIA_CHI dc ON dc.MaDiaChi=dh.MaDiaChi LEFT JOIN dbo.THANH_TOAN tt ON tt.MaDH=dh.MaDH ORDER BY dh.ThoiGianDat DESC`); res.json({ success: true, data: result.recordset }); }
+  try { const pool = await getPool(); const result = await pool.query(`SELECT TOP 300 dh.MaDH,dh.TT_GiaoHang,dh.TongTien,dh.ThoiGianDat,dh.NgayNhanHang,dh.KhungGioNhan,dh.HT_ThanhToan,tt.MaThanhToan,tt.TrangThai AS TrangThaiThanhToan,kh.TenKhachHang,kh.SoDT,dc.NguoiNhan,dc.DiaChi FROM dbo.DON_HANG dh JOIN dbo.KHACH_HANG kh ON kh.MaKhachHang=dh.MaKhachHang JOIN dbo.DIA_CHI dc ON dc.MaDiaChi=dh.MaDiaChi LEFT JOIN dbo.THANH_TOAN tt ON tt.MaDH=dh.MaDH ORDER BY dh.ThoiGianDat DESC`); res.json({ success: true, data: result.recordset }); }
   catch (error) { fail(res, error, 'listOrders'); }
 };
 exports.updatePaymentStatus = async (req,res) => {

@@ -3401,9 +3401,56 @@ input, select, textarea {
   white-space: nowrap;
 }
 
-#my-orders-modal .order-product-copy small {
+#my-orders-modal .order-date-meta {
+  margin: 0 0 9px;
   color: #737873;
   font-size: 13px;
+}
+
+#my-orders-modal .order-date-meta strong {
+  color: #37423a;
+  font-weight: 600;
+}
+
+#my-orders-modal .order-receive-schedule {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e5e9e2;
+  border-radius: 8px;
+  background: #f7f9f5;
+}
+
+#my-orders-modal .order-receive-schedule h3 {
+  margin: 0 0 7px;
+  color: #536a58;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+#my-orders-modal .order-receive-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+#my-orders-modal .order-receive-fields > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+#my-orders-modal .order-receive-fields span {
+  color: #737873;
+  font-size: 11px;
+}
+
+#my-orders-modal .order-receive-fields strong {
+  color: #28382d;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 #my-orders-modal .order-product-quantity,
@@ -3546,6 +3593,8 @@ input, select, textarea {
   #my-orders-modal .order-product-copy { font-size: 14px; }
   #my-orders-modal .order-product-preview > strong { grid-column: 2 / 4; justify-self: end; }
   #my-orders-modal .order-products-more { margin-left: 84px; }
+  #my-orders-modal .order-receive-schedule { padding: 9px 10px; }
+  #my-orders-modal .order-receive-fields { gap: 8px; }
 }
 
 /* Checkout Dialog */
@@ -4943,6 +4992,32 @@ input, select, textarea {
   gap: 0;
   padding-bottom: 14px;
   border-bottom: 1px solid #dedfe0;
+}
+
+#checkout-modal .co-delivery-schedule {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dedfe0;
+}
+
+#checkout-modal .co-delivery-schedule > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+#checkout-modal .co-delivery-schedule span {
+  color: #707a7f;
+  font-size: 11px;
+}
+
+#checkout-modal .co-delivery-schedule strong {
+  color: #344047;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 #checkout-modal .co-item-row,

@@ -46,6 +46,13 @@ function getProductImage(sp) {
 // ---- Utility: Format giá tiền VNĐ ----
 const fmt = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
 
+function formatOrderDate(value) {
+  if (!value) return 'Chưa cập nhật';
+  const dateValue = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+  const date = new Date(`${dateValue}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('vi-VN');
+}
+
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;',
@@ -1242,14 +1249,16 @@ const Orders = {
 
     let cartPreferences = {};
     try { cartPreferences = JSON.parse(localStorage.getItem('fg_cart_checkout_preferences') || '{}'); } catch {}
+    const deliverySchedule = document.getElementById('co-delivery-schedule');
+    if (deliverySchedule) {
+      deliverySchedule.innerHTML = `
+        <div><span>Ngày nhận hàng</span><strong>${escapeHTML(formatOrderDate(cartPreferences.deliveryDate))}</strong></div>
+        <div><span>Khung giờ nhận</span><strong>${escapeHTML(cartPreferences.deliverySlot || 'Chưa cập nhật')}</strong></div>
+      `;
+    }
     const noteInput = document.getElementById('co-note');
     if (noteInput) {
       const notes = [];
-      if (cartPreferences.deliveryDate) {
-        const receiveDate = new Date(`${cartPreferences.deliveryDate}T00:00:00`).toLocaleDateString('vi-VN');
-        notes.push(`Ngày nhận hàng: ${receiveDate}`);
-      }
-      if (cartPreferences.deliverySlot && cartPreferences.deliverySlot !== 'Càng sớm càng tốt') notes.push(`Thời gian nhận: ${cartPreferences.deliverySlot}`);
       if (cartPreferences.invoice) {
         const invoiceDetails = [cartPreferences.companyName, cartPreferences.taxCode].filter(Boolean).join(' · ');
         notes.push(`Xuất hóa đơn công ty${invoiceDetails ? `: ${invoiceDetails}` : ''}`);
@@ -1682,6 +1691,8 @@ const Orders = {
     const address = this.getCheckoutAddress();
     const note = document.getElementById('co-note').value.trim();
     const paymentMethod = document.querySelector('input[name="payment-method"]:checked')?.value || 'COD';
+    let cartPreferences = {};
+    try { cartPreferences = JSON.parse(localStorage.getItem('fg_cart_checkout_preferences') || '{}'); } catch {}
 
     const missingField = this.getMissingCheckoutField();
     if (missingField || !address) {
@@ -1728,6 +1739,8 @@ const Orders = {
           maDiaChi,
           maGiamGia: this.currentCouponId,
           phuongThucThanhToan: paymentMethod,
+          ngayNhanHang: cartPreferences.deliveryDate || null,
+          khungGioNhan: cartPreferences.deliverySlot || null,
           ghiChu: note,
         }),
       });
@@ -1773,6 +1786,8 @@ const Orders = {
             <h4>Thông tin đơn hàng</h4>
             <p class="success-detail-label">Thông tin giao hàng</p>
             <p>${escapeHTML(receiver)}<br>${escapeHTML(phone)}<br>${escapeHTML(address)}</p>
+            <p class="success-order-meta">Ngày nhận hàng: <strong>${escapeHTML(formatOrderDate(cartPreferences.deliveryDate))}</strong></p>
+            <p class="success-order-meta">Khung giờ nhận: <strong>${escapeHTML(cartPreferences.deliverySlot || 'Chưa cập nhật')}</strong></p>
             <p class="success-order-meta">Mã đơn hàng: <strong>#DH-${escapeHTML(orderJson.data.maDH)}</strong></p>
             <p class="success-order-meta">Phương thức thanh toán: <strong>${escapeHTML(orderJson.data.phuongThuc)}</strong></p>
             <p class="success-order-meta">Tổng thanh toán: <strong>${fmt(orderJson.data.tongTien)}</strong></p>
@@ -1994,10 +2009,21 @@ const Orders = {
           const visibleProducts = products.slice(0, 2);
           const extraProducts = products.slice(2);
           const itemCount = products.reduce((sum, item) => sum + (Number(item.SoLuong) || 0), 0) || Number(order.TongLoaiSanPham) || 0;
+          const orderScheduleMeta = `
+            <div class="order-date-meta">Ngày đặt: <strong>${escapeHTML(formatOrderDate(order.ThoiGianDat))}</strong> · ${escapeHTML(order.HT_ThanhToan || '')}</div>
+            <section class="order-receive-schedule" aria-label="Lịch nhận hàng">
+              <h3>Lịch nhận hàng</h3>
+              <div class="order-receive-fields">
+                <div><span>Ngày nhận</span><strong>${escapeHTML(formatOrderDate(order.NgayNhanHang))}</strong></div>
+                <div><span>Khung giờ</span><strong>${escapeHTML(order.KhungGioNhan || 'Chưa cập nhật')}</strong></div>
+              </div>
+            </section>
+          `;
           return `
           <article class="order-receipt-card" data-order-card="${order.MaDH}">
             <div class="order-card-top"><span class="order-id">Đơn #DH-${order.MaDH}</span><span class="order-status-badge ${order.TT_GiaoHang === 'Đã giao' ? 'status-completed' : 'status-pending'}">${escapeHTML(order.TT_GiaoHang)}</span></div>
-            ${visibleProducts.length ? `<div class="order-products-preview">${visibleProducts.map((item, itemIndex) => `<div class="order-product-preview"><img src="${escapeHTML(getProductImage(item))}" alt="${escapeHTML(item.TenSP)}" loading="lazy"><div class="order-product-copy"><span>${escapeHTML(item.TenSP)}</span>${itemIndex === 0 ? `<small>${new Date(order.ThoiGianDat).toLocaleDateString('vi-VN')} · ${escapeHTML(order.HT_ThanhToan || '')}</small>` : ''}</div><span class="order-product-quantity">×${Number(item.SoLuong)}</span><strong>${fmt(item.ThanhTien)}</strong></div>`).join('')}${extraProducts.map((item) => `<div class="order-product-preview" data-order-extra="${order.MaDH}" hidden><img src="${escapeHTML(getProductImage(item))}" alt="${escapeHTML(item.TenSP)}" loading="lazy"><div class="order-product-copy"><span>${escapeHTML(item.TenSP)}</span></div><span class="order-product-quantity">×${Number(item.SoLuong)}</span><strong>${fmt(item.ThanhTien)}</strong></div>`).join('')}${extraProducts.length ? `<button type="button" class="order-products-more" data-order-expand="${order.MaDH}" aria-expanded="false">Xem thêm ${extraProducts.length} sản phẩm</button>` : ''}</div>` : `<div class="order-meta-info">${new Date(order.ThoiGianDat).toLocaleDateString('vi-VN')} · ${Number(order.TongLoaiSanPham)} loại bánh · ${escapeHTML(order.HT_ThanhToan || '')}</div>`}
+            ${orderScheduleMeta}
+            ${visibleProducts.length ? `<div class="order-products-preview">${visibleProducts.map((item) => `<div class="order-product-preview"><img src="${escapeHTML(getProductImage(item))}" alt="${escapeHTML(item.TenSP)}" loading="lazy"><div class="order-product-copy"><span>${escapeHTML(item.TenSP)}</span></div><span class="order-product-quantity">×${Number(item.SoLuong)}</span><strong>${fmt(item.ThanhTien)}</strong></div>`).join('')}${extraProducts.map((item) => `<div class="order-product-preview" data-order-extra="${order.MaDH}" hidden><img src="${escapeHTML(getProductImage(item))}" alt="${escapeHTML(item.TenSP)}" loading="lazy"><div class="order-product-copy"><span>${escapeHTML(item.TenSP)}</span></div><span class="order-product-quantity">×${Number(item.SoLuong)}</span><strong>${fmt(item.ThanhTien)}</strong></div>`).join('')}${extraProducts.length ? `<button type="button" class="order-products-more" data-order-expand="${order.MaDH}" aria-expanded="false">Xem thêm ${extraProducts.length} sản phẩm</button>` : ''}</div>` : `<div class="order-meta-info">${Number(order.TongLoaiSanPham)} loại bánh</div>`}
             <div class="order-card-bottom"><span class="order-total-summary">Tổng số tiền (${itemCount} sản phẩm): <strong class="order-total-price">${fmt(order.TongTien)}</strong></span><div class="order-card-actions">${order.TT_GiaoHang === 'Đang xử lý' && Number(order.SoGiayHuyConLai) > 0 ? `<button type="button" class="btn-order-cancel" data-cancel-id="${order.MaDH}" data-seconds-left="${Number(order.SoGiayHuyConLai)}">Hủy đơn <span>${this.formatCancelCountdown(order.SoGiayHuyConLai)}</span></button>` : ''}${order.TT_GiaoHang === 'Đã giao' ? `<button type="button" class="btn-order-rebuy" data-reorder-id="${order.MaDH}">Mua lại</button>` : ''}<button type="button" class="btn-order-details" data-order-id="${order.MaDH}">Xem chi tiết</button></div></div>
           </article>`;
         }).join('');

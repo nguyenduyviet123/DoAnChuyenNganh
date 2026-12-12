@@ -57,7 +57,29 @@ GO
 CREATE TABLE dbo.SP_GH (MaSP INT NOT NULL, MaGioHang INT NOT NULL, SoLuong INT NOT NULL, DonGia DECIMAL(18,2) NOT NULL, CONSTRAINT PK_SP_GH PRIMARY KEY(MaSP,MaGioHang), CONSTRAINT FK_SP_GH_SAN_PHAM FOREIGN KEY(MaSP) REFERENCES SAN_PHAM(MaSP), CONSTRAINT FK_SP_GH_GIO_HANG FOREIGN KEY(MaGioHang) REFERENCES GIO_HANG(MaGioHang));
 GO
 
-CREATE TABLE dbo.DON_HANG (MaDH INT NOT NULL PRIMARY KEY, MaDiaChi INT NOT NULL, MaGiamGia INT NULL, MaKhachHang INT NOT NULL, TT_GiaoHang NVARCHAR(50) NOT NULL, TongTien DECIMAL(18,2) NOT NULL, HT_VanChuyen NVARCHAR(100) NULL, HT_ThanhToan NVARCHAR(100) NULL, ThoiGianDat DATETIME2 NOT NULL, GhiChu NVARCHAR(300) NULL, CONSTRAINT FK_DON_HANG_DIA_CHI FOREIGN KEY(MaDiaChi) REFERENCES DIA_CHI(MaDiaChi), CONSTRAINT FK_DON_HANG_GIAM_GIA FOREIGN KEY(MaGiamGia) REFERENCES GIAM_GIA(MaGiamGia), CONSTRAINT FK_DON_HANG_KHACH_HANG FOREIGN KEY(MaKhachHang) REFERENCES KHACH_HANG(MaKhachHang));
+CREATE TABLE dbo.DON_HANG (
+    MaDH INT NOT NULL PRIMARY KEY,
+    MaDiaChi INT NOT NULL,
+    MaGiamGia INT NULL,
+    MaKhachHang INT NOT NULL,
+    TT_GiaoHang NVARCHAR(50) NOT NULL,
+    TongTien DECIMAL(18,2) NOT NULL,
+    HT_VanChuyen NVARCHAR(100) NULL,
+    HT_ThanhToan NVARCHAR(100) NULL,
+    ThoiGianDat DATETIME2 NOT NULL,
+    NgayNhanHang DATE NULL,
+    KhungGioNhan NVARCHAR(50) NULL,
+    GhiChu NVARCHAR(300) NULL,
+
+    CONSTRAINT FK_DON_HANG_DIA_CHI
+        FOREIGN KEY(MaDiaChi) REFERENCES DIA_CHI(MaDiaChi),
+
+    CONSTRAINT FK_DON_HANG_GIAM_GIA
+        FOREIGN KEY(MaGiamGia) REFERENCES GIAM_GIA(MaGiamGia),
+
+    CONSTRAINT FK_DON_HANG_KHACH_HANG
+        FOREIGN KEY(MaKhachHang) REFERENCES KHACH_HANG(MaKhachHang)
+);
 GO
 
 CREATE TABLE dbo.DH_SP (MaSP INT NOT NULL, MaDH INT NOT NULL, SoLuong INT NOT NULL, DonGia DECIMAL(18,2) NOT NULL, ThanhTien DECIMAL(18,2) NOT NULL, CONSTRAINT PK_DH_SP PRIMARY KEY(MaSP,MaDH), CONSTRAINT FK_DH_SP_SAN_PHAM FOREIGN KEY(MaSP) REFERENCES SAN_PHAM(MaSP), CONSTRAINT FK_DH_SP_DON_HANG FOREIGN KEY(MaDH) REFERENCES DON_HANG(MaDH));
@@ -854,29 +876,48 @@ INSERT INTO dbo.SP_GH (MaSP,MaGioHang,SoLuong,DonGia) VALUES
 (20, 20, 3, 25000);
 GO
 
-INSERT INTO dbo.DON_HANG (MaDH,MaDiaChi,MaGiamGia,MaKhachHang,TT_GiaoHang,TongTien,HT_VanChuyen,HT_ThanhToan,ThoiGianDat,GhiChu) VALUES
-(1, 1, 1, 1, N'Đang xử lý', 160000, N'Giao tiêu chuẩn', N'COD', N'2026-10-02T11:00:00', N'Vui lòng giao bánh trong giờ hành chính'),
-(2, 2, 2, 2, N'Đang giao', 350000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-03T11:00:00', N'Gọi điện trước khi giao hàng'),
-(3, 3, 3, 3, N'Đã xác nhận', 450000, N'Giao tiêu chuẩn', N'COD', N'2026-10-04T11:00:00', N'Bánh dùng cho buổi tiệc sinh nhật'),
-(4, 4, 4, 4, N'Đã giao', 35000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-05T11:00:00', N'Vui lòng đóng gói cẩn thận'),
-(5, 5, 5, 5, N'Đang xử lý', 35000, N'Giao tiêu chuẩn', N'COD', N'2026-10-06T11:00:00', N'Giao hàng vào buổi chiều'),
-(6, 6, 6, 6, N'Đang giao', 69000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-07T11:00:00', N'Vui lòng giữ bánh nguyên vẹn khi vận chuyển'),
-(7, 7, 7, 7, N'Đã xác nhận', 35000, N'Giao tiêu chuẩn', N'COD', N'2026-10-08T11:00:00', N'Giao đúng địa chỉ đã cung cấp'),
-(8, 8, 8, 8, N'Đã giao', 35000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-09T11:00:00', N'Nhờ cửa hàng kiểm tra sản phẩm trước khi giao'),
-(9, 9, 9, 9, N'Đang xử lý', 35000, N'Giao tiêu chuẩn', N'COD', N'2026-10-10T11:00:00', N'Không giao hàng quá muộn'),
-(10, 10, 10, 10, N'Đang giao', 15000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-11T11:00:00', N'Vui lòng liên hệ khi shipper đến nơi'),
-(11, 11, 11, 11, N'Đã xác nhận', 36000, N'Giao tiêu chuẩn', N'COD', N'2026-10-12T11:00:00', N'Bánh mua để dùng trong gia đình'),
-(12, 12, 12, 12, N'Đã giao', 36000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-13T11:00:00', N'Nhờ giao hàng nhẹ nhàng để tránh làm hỏng bánh'),
-(13, 13, 13, 13, N'Đang xử lý', 11000, N'Giao tiêu chuẩn', N'COD', N'2026-10-14T11:00:00', N'Giao hàng càng sớm càng tốt'),
-(14, 14, 14, 14, N'Đang giao', 40000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-15T11:00:00', N'Vui lòng gọi trước khoảng 10 phút'),
-(15, 15, 15, 15, N'Đã xác nhận', 34000, N'Giao tiêu chuẩn', N'COD', N'2026-10-16T11:00:00', N'Đóng gói riêng từng loại bánh nếu có thể'),
-(16, 16, 16, 16, N'Đã giao', 34000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-17T11:00:00', N'Giao đúng số lượng sản phẩm đã đặt'),
-(17, 17, 17, 17, N'Đang xử lý', 34000, N'Giao tiêu chuẩn', N'COD', N'2026-10-18T11:00:00', N'Vui lòng kiểm tra hạn sử dụng của bánh'),
-(18, 18, 18, 18, N'Đang giao', 34000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-19T11:00:00', N'Giao hàng tại quầy lễ tân của tòa nhà'),
-(19, 19, 19, 19, N'Đã xác nhận', 30000, N'Giao tiêu chuẩn', N'COD', N'2026-10-20T11:00:00', N'Đây là đơn hàng mua mang về cho gia đình'),
-(20, 20, 20, 20, N'Đã giao', 25000, N'Giao tiêu chuẩn', N'Chuyển khoản', N'2026-10-21T11:00:00', N'Vui lòng bảo quản bánh cẩn thận khi giao');
+INSERT INTO dbo.DON_HANG
+(MaDH, MaDiaChi, MaGiamGia, MaKhachHang, TT_GiaoHang, TongTien,
+ HT_VanChuyen, HT_ThanhToan, ThoiGianDat, NgayNhanHang, KhungGioNhan, GhiChu)
+VALUES
+(1, 1, 1, 1, N'Đang xử lý', 160000, N'Giao tiêu chuẩn', N'COD', '2026-10-02T11:00:00', '2026-10-03', N'08:00 – 10:00', N'Vui lòng giao bánh trong giờ hành chính'),
 
-GO
+(2, 2, 2, 2, N'Đang giao', 350000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-03T11:00:00', '2026-10-04', N'10:00 – 12:00', N'Gọi điện trước khi giao hàng'),
+
+(3, 3, 3, 3, N'Đã xác nhận', 450000, N'Giao tiêu chuẩn', N'COD', '2026-10-04T11:00:00', '2026-10-05', N'12:00 – 14:00', N'Bánh dùng cho buổi tiệc sinh nhật'),
+
+(4, 4, 4, 4, N'Đã giao', 35000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-05T11:00:00', '2026-10-06', N'08:00 – 10:00', N'Vui lòng đóng gói cẩn thận'),
+
+(5, 5, 5, 5, N'Đang xử lý', 35000, N'Giao tiêu chuẩn', N'COD', '2026-10-06T11:00:00', '2026-10-07', N'14:00 – 17:00', N'Giao hàng vào buổi chiều'),
+
+(6, 6, 6, 6, N'Đang giao', 69000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-07T11:00:00', '2026-10-08', N'10:00 – 12:00', N'Vui lòng giữ bánh nguyên vẹn khi vận chuyển'),
+
+(7, 7, 7, 7, N'Đã xác nhận', 35000, N'Giao tiêu chuẩn', N'COD', '2026-10-08T11:00:00', '2026-10-09', N'08:00 – 10:00', N'Giao đúng địa chỉ đã cung cấp'),
+
+(8, 8, 8, 8, N'Đã giao', 35000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-09T11:00:00', '2026-10-10', N'17:00 – 20:00', N'Nhờ cửa hàng kiểm tra sản phẩm trước khi giao'),
+
+(9, 9, 9, 9, N'Đang xử lý', 35000, N'Giao tiêu chuẩn', N'COD', '2026-10-10T11:00:00', '2026-10-11', N'10:00 – 12:00', N'Không giao hàng quá muộn'),
+
+(10, 10, 10, 10, N'Đang giao', 15000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-11T11:00:00', '2026-10-12', N'12:00 – 14:00', N'Vui lòng liên hệ khi shipper đến nơi'),
+
+(11, 11, 11, 11, N'Đã xác nhận', 36000, N'Giao tiêu chuẩn', N'COD', '2026-10-12T11:00:00', '2026-10-13', N'08:00 – 10:00', N'Bánh mua để dùng trong gia đình'),
+
+(12, 12, 12, 12, N'Đã giao', 36000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-13T11:00:00', '2026-10-14', N'17:00 – 20:00', N'Nhờ giao hàng nhẹ nhàng để tránh làm hỏng bánh'),
+
+(13, 13, 13, 13, N'Đang xử lý', 11000, N'Giao tiêu chuẩn', N'COD', '2026-10-14T11:00:00', '2026-10-15', N'08:00 – 10:00', N'Giao hàng càng sớm càng tốt'),
+
+(14, 14, 14, 14, N'Đang giao', 40000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-15T11:00:00', '2026-10-16', N'08:00 – 10:00', N'Vui lòng gọi trước khoảng 10 phút'),
+
+(15, 15, 15, 15, N'Đã xác nhận', 34000, N'Giao tiêu chuẩn', N'COD', '2026-10-16T11:00:00', '2026-10-17', N'10:00 – 12:00', N'Đóng gói riêng từng loại bánh nếu có thể'),
+(16, 16, 16, 16, N'Đã giao', 34000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-17T11:00:00', '2026-10-18', N'12:00 – 14:00', N'Giao đúng số lượng sản phẩm đã đặt'),
+
+(17, 17, 17, 17, N'Đang xử lý', 34000, N'Giao tiêu chuẩn', N'COD', '2026-10-18T11:00:00', '2026-10-19', N'08:00 – 10:00', N'Vui lòng kiểm tra hạn sử dụng của bánh'),
+
+(18, 18, 18, 18, N'Đang giao', 34000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-19T11:00:00', '2026-10-20', N'17:00 – 20:00', N'Giao hàng tại quầy lễ tân của tòa nhà'),
+
+(19, 19, 19, 19, N'Đã xác nhận', 30000, N'Giao tiêu chuẩn', N'COD', '2026-10-20T11:00:00', '2026-10-21', N'10:00 – 12:00', N'Đây là đơn hàng mua mang về cho gia đình'),
+
+(20, 20, 20, 20, N'Đã giao', 25000, N'Giao tiêu chuẩn', N'Chuyển khoản', '2026-10-21T11:00:00', '2026-10-22', N'14:00 – 17:00', N'Vui lòng bảo quản bánh cẩn thận khi giao');
 GO
 
 INSERT INTO dbo.DH_SP (MaSP,MaDH,SoLuong,DonGia,ThanhTien) VALUES

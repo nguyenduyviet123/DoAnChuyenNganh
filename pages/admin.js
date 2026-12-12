@@ -319,20 +319,63 @@ async function renderProducts(query = '') {
   const [rows, categories] = await Promise.all([api(`/admin/products?q=${encodeURIComponent(query)}`), getCategories()]);
   if (requestId !== productSearchSequence) return;
   const lines = rows.map((p) => `<tr><td><b>${esc(p.TenSP)}</b><small>#${p.MaSP} · ${esc(p.TenLoai || '')}</small></td><td>${money(p.DonGia)}</td><td>${Number(p.TongTon)}</td><td>${productImageMarkup(p.HinhAnh, p.TenSP, 'thumb')}</td><td><div class="admin-row-actions"><button class="button button-icon" data-view-product="${p.MaSP}" title="Xem chi tiết sản phẩm" aria-label="Xem chi tiết sản phẩm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg></button><button class="button" data-edit-product="${p.MaSP}">Sửa</button><button class="button button-danger" data-delete-product="${p.MaSP}">Xóa</button></div></td></tr>`).join('');
-  const suggestionMarkup = query
-    ? (rows.length ? rows.slice(0, 7).map((p, index) => `<button type="button" class="admin-product-suggestion" id="admin-product-option-${index}" role="option" aria-selected="false" data-suggestion-id="${p.MaSP}"><span class="admin-product-suggestion-name">${esc(p.TenSP)}</span><span class="admin-product-suggestion-meta">#${p.MaSP} · ${esc(p.TenLoai || 'Chưa phân loại')} · ${money(p.DonGia)}</span></button>`).join('') : '<p class="admin-product-suggestions-empty">Không tìm thấy sản phẩm phù hợp.</p>')
-    : '';
-  $('#admin-content').innerHTML = `<div class="toolbar"><div class="admin-product-search-wrap"><label class="admin-product-search-label" for="admin-product-search">Tìm sản phẩm</label><input id="admin-product-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="${Boolean(query)}" aria-controls="admin-product-suggestions" placeholder="Nhập tên hoặc mã sản phẩm…" value="${esc(query)}"><div class="admin-product-suggestions" id="admin-product-suggestions" role="listbox" aria-label="Gợi ý sản phẩm" ${query ? '' : 'hidden'}>${suggestionMarkup}</div></div><div class="toolbar-actions"><button class="button button-primary" id="add-product">＋ Thêm sản phẩm</button></div></div>${table(['Sản phẩm','Giá bán','Tồn kho','Ảnh đại diện','Thao tác'],lines,'Không tìm thấy sản phẩm phù hợp.')}`;
+  $('#admin-content').innerHTML = `<div class="toolbar"><div class="admin-product-search-wrap"><label class="admin-product-search-label" for="admin-product-search">Tìm sản phẩm</label><input id="admin-product-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="admin-product-suggestions" placeholder="Nhập tên hoặc mã sản phẩm…" value="${esc(query)}"><div class="admin-product-suggestions" id="admin-product-suggestions" role="listbox" aria-label="Gợi ý sản phẩm" hidden></div></div><div class="toolbar-actions"><button class="button button-primary" id="add-product">＋ Thêm sản phẩm</button></div></div>${table(['Sản phẩm','Giá bán','Tồn kho','Ảnh đại diện','Thao tác'],lines,'Không tìm thấy sản phẩm phù hợp.')}`;
   bindProductImageFallbacks($('#admin-content'));
   const input = $('#admin-product-search');
   const suggestionBox = $('#admin-product-suggestions');
+  let suggestionRows = [];
+  let suggestionRequestId = 0;
+  let activeSuggestion = -1;
+  const applyProductSearch = (value) => {
+    clearTimeout(window.adminSearchTimer);
+    suggestionRequestId += 1;
+    const searchQuery = String(value || '').trim();
+    suggestionBox.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    renderProducts(searchQuery).then(() => {
+      const nextInput = $('#admin-product-search');
+      nextInput?.focus();
+      nextInput?.setSelectionRange(nextInput.value.length, nextInput.value.length);
+    }).catch((e) => toast(e.message));
+  };
   if (restoreFocus) {
     input.focus();
     if (selectionStart !== null && selectionEnd !== null) input.setSelectionRange(selectionStart, selectionEnd);
   }
-  input.oninput = (event) => { clearTimeout(window.adminSearchTimer); window.adminSearchTimer = setTimeout(() => renderProducts(event.target.value).catch((e) => toast(e.message)), 220); };
-  input.onblur = () => setTimeout(() => { suggestionBox.hidden = true; input.setAttribute('aria-expanded', 'false'); }, 120);
-  let activeSuggestion = -1;
+  input.oninput = (event) => {
+    const query = event.target.value.trim();
+    activeSuggestion = -1;
+    input.removeAttribute('aria-activedescendant');
+    clearTimeout(window.adminSearchTimer);
+    const requestId = ++suggestionRequestId;
+    if (!query) {
+      suggestionRows = [];
+      suggestionBox.replaceChildren();
+      suggestionBox.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    window.adminSearchTimer = setTimeout(async () => {
+      try {
+        const results = await api(`/admin/products?q=${encodeURIComponent(query)}`);
+        if (requestId !== suggestionRequestId || !input.isConnected || input.value.trim() !== query) return;
+        suggestionRows = results.slice(0, 7);
+        suggestionBox.innerHTML = suggestionRows.length
+          ? suggestionRows.map((product, index) => `<button type="button" class="admin-product-suggestion" id="admin-product-option-${index}" role="option" aria-selected="false" data-suggestion-id="${product.MaSP}"><span class="admin-product-suggestion-name">${esc(product.TenSP)}</span><span class="admin-product-suggestion-meta">#${product.MaSP} · ${esc(product.TenLoai || 'Chưa phân loại')} · ${money(product.DonGia)}</span></button>`).join('')
+          : '<p class="admin-product-suggestions-empty">Không tìm thấy sản phẩm phù hợp.</p>';
+        suggestionBox.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+      } catch (e) {
+        if (requestId === suggestionRequestId) toast(e.message);
+      }
+    }, 220);
+  };
+  input.onblur = () => setTimeout(() => {
+    suggestionRequestId += 1;
+    suggestionBox.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  }, 120);
   input.onkeydown = (event) => {
     const options = [...suggestionBox.querySelectorAll('[data-suggestion-id]')];
     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && options.length) {
@@ -342,27 +385,19 @@ async function renderProducts(query = '') {
       input.setAttribute('aria-activedescendant', options[activeSuggestion].id || '');
       return;
     }
-    if (event.key === 'Escape') { suggestionBox.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+    if (event.key === 'Escape') { suggestionRequestId += 1; suggestionBox.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
     if (event.key === 'Enter') {
       event.preventDefault();
       if (activeSuggestion >= 0 && options[activeSuggestion]) options[activeSuggestion].click();
-      else { suggestionBox.hidden = true; input.setAttribute('aria-expanded', 'false'); }
+      else applyProductSearch(input.value);
     }
   };
   suggestionBox.onpointerdown = (event) => { if (event.target.closest('[data-suggestion-id]')) event.preventDefault(); };
   suggestionBox.onclick = (event) => {
     const option = event.target.closest('[data-suggestion-id]');
-    const product = rows.find((item) => Number(item.MaSP) === Number(option?.dataset.suggestionId));
+    const product = suggestionRows.find((item) => Number(item.MaSP) === Number(option?.dataset.suggestionId));
     if (!product) return;
-    clearTimeout(window.adminSearchTimer);
-    renderProducts(product.TenSP).then(() => {
-      const nextInput = $('#admin-product-search');
-      const nextSuggestions = $('#admin-product-suggestions');
-      if (nextSuggestions) nextSuggestions.hidden = true;
-      nextInput?.setAttribute('aria-expanded', 'false');
-      nextInput?.focus();
-      nextInput?.setSelectionRange(nextInput.value.length, nextInput.value.length);
-    }).catch((e) => toast(e.message));
+    applyProductSearch(product.TenSP);
   };
   $('#add-product').onclick = () => editProduct(null, categories);
   $('#admin-content').querySelectorAll('[data-view-product]').forEach((button) => button.onclick = () => viewProduct(rows.find((item) => Number(item.MaSP) === Number(button.dataset.viewProduct))));
@@ -455,8 +490,8 @@ async function editProduct(product, categories) {
 }
 async function renderOrders() {
   const orders = await api('/admin/orders');
-  const lines = orders.map((o) => `<tr><td><b>#${o.MaDH}</b><small>${fmtDate(o.ThoiGianDat)}</small></td><td><b>${esc(o.TenKhachHang)}</b><small>${esc(o.NguoiNhan || '')} · ${esc(o.SoDT || '')}</small></td><td>${esc(o.DiaChi || '')}</td><td>${money(o.TongTien)}</td><td><select class="inline-select" data-order-status="${o.MaDH}" data-previous="${esc(o.TT_GiaoHang)}" ${['Đã giao','Đã hủy'].includes(o.TT_GiaoHang)?'disabled':''}>${['Đang xử lý','Đang giao','Đã giao','Đã hủy'].map((s)=>`<option ${s===o.TT_GiaoHang?'selected':''}>${s}</option>`).join('')}</select></td><td><select class="inline-select" data-payment-status="${o.MaDH}" data-previous="${esc(o.TrangThaiThanhToan || '')}" ${!o.MaThanhToan?'disabled':''}>${['Chờ thanh toán','Chờ chuyển khoản','Đã thanh toán','Thanh toán thất bại','Đã hoàn tiền'].map((s)=>`<option ${s===o.TrangThaiThanhToan?'selected':''}>${s}</option>`).join('')}</select><small>${esc(o.HT_ThanhToan || '')}</small></td></tr>`).join('');
-  $('#admin-content').innerHTML = `<div class="toolbar"><span>${orders.length} đơn hàng gần nhất</span><button class="button" id="orders-refresh">Tải lại</button></div>${table(['Đơn hàng','Người nhận','Địa chỉ giao','Tổng tiền','Giao hàng','Thanh toán'],lines,'Chưa có đơn hàng.')}`;
+  const lines = orders.map((o) => `<tr><td><b>#${o.MaDH}</b><small>${fmtDate(o.ThoiGianDat)}</small></td><td><div class="admin-order-schedule"><div><span>Ngày nhận</span><strong>${o.NgayNhanHang ? fmtDate(o.NgayNhanHang) : 'Chưa cập nhật'}</strong></div><span class="admin-order-slot">${esc(o.KhungGioNhan || 'Chưa cập nhật')}</span></div></td><td><b>${esc(o.TenKhachHang)}</b><small>${esc(o.NguoiNhan || '')} · ${esc(o.SoDT || '')}</small></td><td>${esc(o.DiaChi || '')}</td><td>${money(o.TongTien)}</td><td><select class="inline-select" data-order-status="${o.MaDH}" data-previous="${esc(o.TT_GiaoHang)}" ${['Đã giao','Đã hủy'].includes(o.TT_GiaoHang)?'disabled':''}>${['Đang xử lý','Đang giao','Đã giao','Đã hủy'].map((s)=>`<option ${s===o.TT_GiaoHang?'selected':''}>${s}</option>`).join('')}</select></td><td><select class="inline-select" data-payment-status="${o.MaDH}" data-previous="${esc(o.TrangThaiThanhToan || '')}" ${!o.MaThanhToan?'disabled':''}>${['Chờ thanh toán','Chờ chuyển khoản','Đã thanh toán','Thanh toán thất bại','Đã hoàn tiền'].map((s)=>`<option ${s===o.TrangThaiThanhToan?'selected':''}>${s}</option>`).join('')}</select><small>${esc(o.HT_ThanhToan || '')}</small></td></tr>`).join('');
+  $('#admin-content').innerHTML = `<div class="toolbar"><span>${orders.length} đơn hàng gần nhất</span><button class="button" id="orders-refresh">Tải lại</button></div>${table(['Đơn hàng','Lịch nhận','Người nhận','Địa chỉ giao','Tổng tiền','Giao hàng','Thanh toán'],lines,'Chưa có đơn hàng.')}`;
   $('#orders-refresh').onclick = renderOrders;
   $('#admin-content').querySelectorAll('[data-order-status]').forEach((select) => select.onchange = async () => { const previous = select.dataset.previous || 'Đang xử lý'; try { await api(`/admin/orders/${select.dataset.orderStatus}/status`,{method:'PATCH',body:JSON.stringify({status:select.value})}); select.dataset.previous=select.value; toast('Đã cập nhật trạng thái đơn.'); } catch(e) { select.value=previous; toast(e.message); } });
   $('#admin-content').querySelectorAll('[data-payment-status]').forEach((select)=>select.onchange=async()=>{const previous=select.dataset.previous;try{await api(`/admin/orders/${select.dataset.paymentStatus}/payment`,{method:'PATCH',body:JSON.stringify({status:select.value})});select.dataset.previous=select.value;toast('Đã cập nhật thanh toán.')}catch(error){select.value=previous;toast(error.message)}});
