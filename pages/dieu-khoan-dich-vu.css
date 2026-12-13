@@ -1,0 +1,8 @@
+.terms-document { padding-top: 40px; }
+.terms-returns-image { width: min(404px, 100%); margin: 12px 0 10px; }
+.terms-returns-image img { display: block; width: 100%; height: auto; }
+
+@media (max-width: 640px) {
+  .terms-document { padding-top: 30px; }
+  .terms-returns-image { margin-top: 10px; }
+}

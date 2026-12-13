@@ -2526,38 +2526,41 @@ input, select, textarea {
 .footer {
   background-color: var(--forest-dark);
   color: #DDE5E0;
-  padding-top: 80px;
+  padding-top: 76px;
   border-top: 2px solid var(--gold);
 }
 
 .footer-top {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1.2fr;
-  gap: 40px;
-  padding-bottom: 60px;
+  grid-template-columns: 1.45fr 0.95fr 0.95fr 1.35fr;
+  gap: 44px;
+  align-items: start;
+  padding-bottom: 56px;
 }
 
 .footer-brand-title {
   font-family: var(--font-serif);
   font-size: 26px;
   font-weight: 800;
+  line-height: 1.15;
   letter-spacing: 1.5px;
   color: #FFFFFF;
-  margin-bottom: 16px;
+  margin-top: -4px;
+  margin-bottom: 14px;
 }
 
 .footer-brand-desc {
   font-size: 13.5px;
   line-height: 1.7;
   color: #B5C4BC;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
 .footer-hotline-box {
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(197, 160, 89, 0.25);
-  border-radius: var(--radius);
-  padding: 14px 18px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
+  border: 1px solid rgba(197, 160, 89, 0.28);
+  border-radius: 12px;
+  padding: 16px 18px;
 }
 
 .hotline-title {
@@ -2568,10 +2571,13 @@ input, select, textarea {
 }
 
 .hotline-number {
+  display: inline-block;
   font-family: var(--font-serif);
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
+  letter-spacing: 0.5px;
   color: var(--gold-light);
+  margin-bottom: 10px;
 }
 
 .footer-heading {
@@ -2597,54 +2603,69 @@ input, select, textarea {
 }
 
 .footer-links a {
+  display: inline-block;
   font-size: 13.5px;
+  line-height: 1.5;
   color: #CAD5CF;
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
 .footer-links a:hover {
   color: var(--gold-light);
-  padding-left: 4px;
+  transform: translateX(4px);
 }
 
 .newsletter-sub {
   font-size: 13px;
   color: #B5C4BC;
-  line-height: 1.6;
+  line-height: 1.65;
   margin-bottom: 16px;
 }
 
 .newsletter-form {
   display: flex;
+  align-items: stretch;
   gap: 8px;
   margin-bottom: 20px;
 }
 
 .newsletter-input {
   flex: 1;
-  padding: 10px 14px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   background-color: rgba(255, 255, 255, 0.08);
   color: #FFFFFF;
   font-size: 13px;
   outline: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .newsletter-input:focus {
   border-color: var(--gold);
+  background-color: rgba(255, 255, 255, 0.11);
 }
 
 .btn-newsletter {
-  padding: 10px 18px;
+  height: 42px;
+  padding: 0 18px;
+  border: 0;
   border-radius: var(--radius-sm);
   background-color: var(--gold);
   color: var(--forest-dark);
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.2s ease;
 }
 
 .btn-newsletter:hover {
   background-color: var(--gold-light);
+  transform: translateY(-1px);
 }
 
 .footer-social {
@@ -2661,11 +2682,14 @@ input, select, textarea {
   align-items: center;
   justify-content: center;
   color: #FFFFFF;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }
 
 .social-link:hover {
   border-color: var(--gold);
   color: var(--gold);
+  background-color: rgba(197, 160, 89, 0.12);
+  transform: translateY(-2px);
 }
 
 .footer-bottom {
@@ -4088,9 +4112,9 @@ input, select, textarea {
 .footer-contact-item {
   display: block;
   font-size: 12.5px;
-  color: #CAD5CF;
-  margin-top: 6px;
-  line-height: 1.5;
+  color: #C2D0C8;
+  margin-top: 7px;
+  line-height: 1.55;
 }
 
 .footer-contact-item a {

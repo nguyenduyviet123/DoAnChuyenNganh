@@ -173,3 +173,22 @@ exports.getChatHistory = async (req, res) => {
     return res.status(503).json({ success: false, data: null, message: 'Không thể tải lịch sử chat lúc này.' });
   }
 };
+
+exports.savePresetMessage = async (req, res) => {
+  try {
+    const userText = getMessage(req);
+    const botReply = typeof req.body?.reply === 'string' ? req.body.reply.trim() : '';
+    if (!userText || !botReply || botReply.length > 4000) {
+      return res.status(400).json({
+        success: false,
+        data: null,
+        message: 'Nội dung tin nhắn cần lưu không hợp lệ.',
+      });
+    }
+    const maPhien = await saveConversation(req.user.maKhachHang, userText, botReply);
+    return res.json({ success: true, data: { maPhien, isSaved: true } });
+  } catch (error) {
+    console.error('[chatController.savePresetMessage] Lỗi:', error.message);
+    return res.status(503).json({ success: false, data: null, message: 'Không thể lưu tin nhắn lúc này.' });
+  }
+};

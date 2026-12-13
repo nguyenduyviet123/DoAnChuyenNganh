@@ -384,6 +384,59 @@
   transform: translateY(-1px);
 }
 
+/* ---- Policy Preset Buttons inside Bot Bubble ---- */
+.chatbot-policy-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #153928;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.chatbot-policy-link:hover {
+  color: #9e7733;
+}
+
+.chatbot-policy-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.chatbot-policy-btn {
+  width: 100%;
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #dfd8ca;
+  background: #faf7f1;
+  color: #1c3a2b;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.chatbot-policy-btn:hover {
+  background: #153928;
+  border-color: #153928;
+  color: #ffffff;
+  transform: translateX(2px);
+}
+
+.chatbot-policy-btn.is-active {
+  background: #eef4ef;
+  border-color: #9bb8a3;
+  color: #153928;
+}
+
 /* ---- Input Area ---- */
 .chatbot-input-area {
   padding: 12px 14px;

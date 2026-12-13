@@ -1,0 +1,12 @@
+.privacy-document { padding-top: 40px; }
+.privacy-document h1 { margin-bottom: 18px; }
+.privacy-hero { width: min(440px, 100%); margin: 0 auto 22px; }
+.privacy-hero img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.privacy-document h2 { margin-top: 18px; margin-bottom: 10px; }
+.privacy-document a { color: #355d3d; text-decoration: underline; text-underline-offset: 2px; }
+.privacy-document a:focus-visible { outline: 3px solid #9dbb29; outline-offset: 3px; }
+
+@media (max-width: 640px) {
+  .privacy-document { padding-top: 30px; }
+  .privacy-hero { margin-bottom: 18px; }
+}

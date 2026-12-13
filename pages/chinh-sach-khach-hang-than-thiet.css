@@ -1,0 +1,13 @@
+.loyalty-document { padding-top: 40px; }
+.loyalty-document h1 { margin-bottom: 18px; }
+.loyalty-hero { width: min(492px, 100%); margin: 0 auto 10px; }
+.loyalty-hero img { display: block; width: 100%; height: auto; }
+.loyalty-document h2 { margin-top: 18px; margin-bottom: 10px; }
+.loyalty-document ol { margin: 14px 0; padding-left: 36px; }
+.loyalty-document ol li { padding-left: 2px; margin-bottom: 16px; }
+
+@media (max-width: 640px) {
+  .loyalty-document { padding-top: 30px; }
+  .loyalty-document ol { padding-left: 27px; }
+  .loyalty-document ol li { margin-bottom: 12px; }
+}

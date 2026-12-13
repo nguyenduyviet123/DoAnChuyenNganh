@@ -1,0 +1,19 @@
+body[data-page="policy"] { background: #f1f4f6; color: #18252b; }
+.policy-page { width: min(1608px, 100%); margin: 0 auto; padding: 0 0 74px; background: #fff; }
+.policy-document { width: min(856px, calc(100% - 48px)); margin: 0 auto; padding: 48px 0 76px; font-size: 16px; line-height: 1.65; }
+.policy-document h1 { margin: 0 0 12px; font-size: clamp(27px, 3vw, 31px); line-height: 1.3; font-weight: 800; letter-spacing: -.7px; }
+.policy-document h2 { margin: 16px 0; font-size: 16px; line-height: 1.5; font-weight: 700; }
+.policy-document h3 { margin: 14px 0; font-size: 16px; line-height: 1.5; font-weight: 700; }
+.policy-document p { margin: 14px 0; }
+.policy-document ul { margin: 14px 0; padding-left: 47px; }
+.policy-document li { padding-left: 1px; }
+.policy-section { margin-top: 12px; }
+.policy-image { width: min(640px, 100%); margin: 24px auto 68px; }
+.policy-image img { display: block; width: 100%; height: auto; }
+.policy-feature-image { width: min(600px, 100%); margin-top: 12px; margin-bottom: 18px; }
+@media (max-width: 640px) {
+  .policy-page { padding-bottom: 38px; }
+  .policy-document { width: calc(100% - 36px); padding-top: 32px; font-size: 15px; }
+  .policy-document ul { padding-left: 27px; }
+  .policy-image { margin-top: 18px; margin-bottom: 42px; }
+}

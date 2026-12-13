@@ -44,5 +44,8 @@ router.post('/message', chatRateLimiter, optionalAuth, chatController.sendMessag
 // GET /api/chat/history (Yêu cầu đăng nhập để xem lịch sử cá nhân)
 router.get('/history', authenticateToken, chatController.getChatHistory);
 
+// POST /api/chat/preset (Lưu cặp hỏi/đáp chính sách thiết lập sẵn vào SQL cho khách đã đăng nhập)
+router.post('/preset', chatRateLimiter, authenticateToken, chatController.savePresetMessage);
+
 module.exports = router;
 

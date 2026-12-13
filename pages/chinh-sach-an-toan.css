@@ -1,0 +1,7 @@
+.food-safety-document { min-height: 740px; }
+.food-safety-image { width: min(404px, 100%); margin: 34px auto 0; }
+.food-safety-image img { display: block; width: 100%; height: auto; }
+@media (max-width: 640px) {
+  .food-safety-document { min-height: 0; }
+  .food-safety-image { margin-top: 26px; }
+}

@@ -186,6 +186,74 @@ function getLocalMockResponse(userText) {
 /* ============================================================
    4. CHATBOT UI & CONTROLLER LOGIC
    ============================================================ */
+const POLICY_TOPICS = [
+  {
+    id: 'shipping-return',
+    label: 'Mua hàng, vận chuyển & đổi trả',
+    file: 'chinh-sach.html',
+    keywords: ['mua hàng', 'vận chuyển', 'giao hàng', 'giao nhận', 'ship', 'đổi trả', 'hoàn tiền', 'hủy đơn'],
+    answer: 'Dạ về **Chính sách mua hàng, vận chuyển & đổi trả** tại Fresh Garden:\n• **Đặt hàng & xác nhận**: Chọn bánh, khung giờ nhận và địa chỉ giao; hệ thống xác nhận đơn trực tuyến hoặc qua hotline **1900 2075**.\n• **Giao hàng**: Giao tiêu chuẩn theo khung giờ bạn chọn, đóng gói cẩn thận để giữ bánh tươi ngon.\n• **Đổi trả & hoàn tiền**: Hỗ trợ đổi/hoàn nếu bánh bị hư hỏng do vận chuyển, giao nhầm mẫu hoặc chưa đạt chất lượng khi nhận (vui lòng liên hệ CSKH **1900 2075** ngay khi kiểm tra hàng).',
+  },
+  {
+    id: 'terms',
+    label: 'Điều khoản dịch vụ',
+    file: 'dieu-khoan-dich-vu.html',
+    keywords: ['điều khoản', 'dịch vụ', 'quy định sử dụng'],
+    answer: 'Dạ về **Điều khoản dịch vụ** của Fresh Garden:\n• **Phạm vi áp dụng**: Áp dụng cho mọi khách hàng truy cập, đặt bánh và sử dụng dịch vụ trên website Fresh Garden.\n• **Thông tin đơn hàng**: Quý khách vui lòng cung cấp chính xác họ tên, số điện thoại và địa chỉ nhận hàng để đơn được giao đúng hẹn.\n• **Quyền sở hữu & cập nhật**: Nội dung, hình ảnh, công thức thuộc quyền sở hữu của Fresh Garden; điều khoản có thể được cập nhật theo từng thời kỳ.',
+  },
+  {
+    id: 'food-safety',
+    label: 'An toàn thực phẩm',
+    file: 'chinh-sach-an-toan.html',
+    keywords: ['an toàn thực phẩm', 'vệ sinh', 'bảo quản', 'hạn sử dụng', 'nguyên liệu', 'chất bảo quản'],
+    answer: 'Dạ về **Chính sách an toàn thực phẩm** tại Fresh Garden:\n• **Nguyên liệu chọn lọc**: Nguồn gốc rõ ràng, kiểm soát chất lượng chặt chẽ từ khâu nhập kho đến chế biến.\n• **Bánh tươi mỗi ngày**: Ủ men và nướng thủ công hàng ngày, tuân thủ tiêu chuẩn vệ sinh an toàn thực phẩm.\n• **Bảo quản**: Bánh kem và bánh tươi nên giữ lạnh và dùng ngon nhất trong ngày hoặc theo hướng dẫn trên bao bì.',
+  },
+  {
+    id: 'privacy',
+    label: 'Bảo mật thông tin',
+    file: 'chinh-sach-bao-mat.html',
+    keywords: ['bảo mật', 'thông tin cá nhân', 'riêng tư', 'dữ liệu cá nhân'],
+    answer: 'Dạ về **Chính sách bảo mật thông tin** của Fresh Garden:\n• **Mục đích sử dụng**: Thông tin chỉ dùng để xác nhận, giao đơn hàng, hỗ trợ CSKH và gửi ưu đãi khi bạn đăng ký nhận.\n• **Phạm vi tiếp cận**: Chỉ chia sẻ với đơn vị vận chuyển/thanh toán để phục vụ đơn hàng hoặc cơ quan nhà nước theo quy định pháp luật.\n• **Quyền của bạn**: Có quyền yêu cầu kiểm tra, chỉnh sửa hoặc xóa thông tin cá nhân qua CSKH **1900 2075**.',
+  },
+  {
+    id: 'loyalty',
+    label: 'Khách hàng thân thiết',
+    file: 'chinh-sach-khach-hang-than-thiet.html',
+    keywords: ['khách hàng thân thiết', 'thân thiết', 'tích điểm', 'hạng thành viên', 'hội viên'],
+    answer: 'Dạ về **Chương trình Khách hàng thân thiết** tại Fresh Garden:\n• **Tích lũy ưu đãi**: Khách hàng đăng nhập tài khoản khi đặt bánh sẽ được ghi nhận lịch sử giao dịch và quyền lợi thành viên.\n• **Đặc quyền**: Nhận mã giảm giá sinh nhật, ưu đãi theo mùa và thông tin bộ sưu tập mới sớm nhất.\n• **Áp dụng**: Quyền lợi áp dụng theo từng hạng mức và điều kiện chương trình hiện hành.',
+  },
+];
+
+const POLICY_GENERAL_KEYWORDS = [
+  'chính sách',
+  'chinh sach',
+  'quy định',
+  'quy dinh',
+  'điều khoản',
+  'dieu khoan',
+  'chế độ',
+  'quyền lợi',
+  'bảo hành',
+  'hoàn tiền',
+];
+
+function resolvePolicyPageUrl(fileName) {
+  const inPagesDir = /\/pages\//i.test(window.location.pathname || '');
+  return inPagesDir ? fileName : `pages/${fileName}`;
+}
+
+function matchPolicyTopic(text) {
+  const q = String(text || '').toLowerCase().trim();
+  if (!q) return null;
+  return POLICY_TOPICS.find((topic) => topic.keywords.some((kw) => q.includes(kw))) || null;
+}
+
+function isGeneralPolicyQuery(text) {
+  const q = String(text || '').toLowerCase().trim();
+  if (!q) return false;
+  return POLICY_GENERAL_KEYWORDS.some((kw) => q.includes(kw));
+}
+
 class FreshGardenChatbot {
   constructor() {
     this.history = [];
@@ -238,6 +306,17 @@ class FreshGardenChatbot {
     // Mở / Đóng khi bấm icon bong bóng
     if (this.toggleBtn) {
       this.toggleBtn.addEventListener('click', () => this.toggleChat());
+    }
+
+    if (this.bodyEl) {
+      this.bodyEl.addEventListener('click', (event) => {
+        const policyBtn = event.target instanceof Element
+          ? event.target.closest('.chatbot-policy-btn[data-policy-id]')
+          : null;
+        if (policyBtn && !this.isBotTyping) {
+          this.selectPolicyTopic(policyBtn.dataset.policyId);
+        }
+      });
     }
 
     // Keep wheel scrolling inside the chat panel instead of chaining to the page.
@@ -332,11 +411,25 @@ class FreshGardenChatbot {
       if (!rows.length) return;
       const latestSessionId = rows[rows.length - 1].MaPhien;
       const latestSessionRows = rows.filter((row) => row.MaPhien === latestSessionId);
-      this.history = latestSessionRows.map((row) => ({
-        sender: row.NguoiGui === 'Khách hàng' ? 'user' : 'bot',
-        text: row.NoiDung,
-        time: this.formatStoredTime(row.ThoiGianGui),
-      }));
+      const localPolicyMsgs = this.history.filter((m) => m.localPolicy && !m.savedToServer);
+      const sqlHistory = latestSessionRows.map((row) => {
+        const sender = row.NguoiGui === 'Khách hàng' ? 'user' : 'bot';
+        const entry = {
+          sender,
+          text: row.NoiDung,
+          time: this.formatStoredTime(row.ThoiGianGui),
+        };
+        if (sender === 'bot') {
+          const matchedTopic = POLICY_TOPICS.find((t) => t.answer === row.NoiDung);
+          if (matchedTopic) {
+            entry.policyLink = { label: 'Xem trang chi tiết', href: resolvePolicyPageUrl(matchedTopic.file) };
+          } else if (String(row.NoiDung || '').includes('5 mục chính sách')) {
+            entry.policyButtons = true;
+          }
+        }
+        return entry;
+      });
+      this.history = [...sqlHistory, ...localPolicyMsgs];
       this.saveHistory();
       if (this.bodyEl) this.renderHistory();
     } catch (error) {
@@ -501,6 +594,9 @@ class FreshGardenChatbot {
     // 1. Đưa tin nhắn User vào màn hình
     this.appendUserMessage(text);
 
+    // 1b. Kiểm tra câu hỏi về chính sách (hiển thị 5 lựa chọn / câu trả lời thiết lập sẵn)
+    if (!faqId && this.handlePolicyQuestion(text)) return;
+
     // 2. Hiện trạng thái đang gõ
     this.showTypingIndicator();
 
@@ -604,9 +700,85 @@ class FreshGardenChatbot {
     this.scrollToBottom();
   }
 
-  appendBotMessage(text) {
+  renderPolicyExtras(options = {}) {
+    let html = '';
+    if (options.policyLink && options.policyLink.href) {
+      html += `<a class="chatbot-policy-link" href="${this.escapeHtml(options.policyLink.href)}" target="_blank" rel="noopener noreferrer">${this.escapeHtml(options.policyLink.label || 'Xem chi tiết')} →</a>`;
+    }
+    if (options.policyButtons) {
+      const buttons = POLICY_TOPICS.map((topic) => {
+        const activeClass = options.activePolicyId === topic.id ? ' is-active' : '';
+        return `<button type="button" class="chatbot-policy-btn${activeClass}" data-policy-id="${this.escapeHtml(topic.id)}">${this.escapeHtml(topic.label)}</button>`;
+      }).join('');
+      html += `<div class="chatbot-policy-actions">${buttons}</div>`;
+    }
+    return html;
+  }
+
+  async savePolicyTurnToServer(userText, botReply, userMsgObj, botMsgObj) {
+    if (!CHATBOT_CONFIG.isLiveApi) return;
+    const token = localStorage.getItem('fg_token');
+    if (!token) return;
+    try {
+      const response = await fetch(CHATBOT_CONFIG.apiUrl.replace(/\/$/, '') + '/preset', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message: userText, reply: botReply }),
+      });
+      if (response.ok) {
+        if (userMsgObj) userMsgObj.savedToServer = true;
+        if (botMsgObj) botMsgObj.savedToServer = true;
+        this.saveHistory();
+      }
+    } catch { /* ignore network errors for preset logging */ }
+  }
+
+  handlePolicyQuestion(text) {
+    const matched = matchPolicyTopic(text);
+    if (matched) {
+      const userMsg = this.history[this.history.length - 1];
+      if (userMsg) userMsg.localPolicy = true;
+      const botMsg = this.appendBotMessage(matched.answer, {
+        localPolicy: true,
+        policyLink: { label: 'Xem trang chi tiết', href: resolvePolicyPageUrl(matched.file) },
+      });
+      this.savePolicyTurnToServer(text, matched.answer, userMsg, botMsg);
+      return true;
+    }
+    if (isGeneralPolicyQuery(text)) {
+      const reply = 'Dạ Fresh Garden hiện có **5 mục chính sách** dưới đây. Bạn chọn mục muốn xem để mình gửi thông tin chi tiết ngay nhé:';
+      const userMsg = this.history[this.history.length - 1];
+      if (userMsg) userMsg.localPolicy = true;
+      const botMsg = this.appendBotMessage(reply, { localPolicy: true, policyButtons: true });
+      this.savePolicyTurnToServer(text, reply, userMsg, botMsg);
+      return true;
+    }
+    return false;
+  }
+
+  selectPolicyTopic(policyId) {
+    const topic = POLICY_TOPICS.find((item) => item.id === policyId);
+    if (!topic) return;
+    this.appendUserMessage(topic.label);
+    const userMsg = this.history[this.history.length - 1];
+    if (userMsg) userMsg.localPolicy = true;
+    const botMsg = this.appendBotMessage(topic.answer, {
+      localPolicy: true,
+      policyLink: { label: 'Xem trang chi tiết', href: resolvePolicyPageUrl(topic.file) },
+    });
+    this.savePolicyTurnToServer(topic.label, topic.answer, userMsg, botMsg);
+  }
+
+  appendBotMessage(text, options = {}) {
     const timeStr = this.getCurrentTime();
     const msgObj = { sender: 'bot', text: text, time: timeStr };
+    if (options.localPolicy) msgObj.localPolicy = true;
+    if (options.policyButtons) msgObj.policyButtons = true;
+    if (options.activePolicyId) msgObj.activePolicyId = options.activePolicyId;
+    if (options.policyLink) msgObj.policyLink = options.policyLink;
     this.history.push(msgObj);
     this.saveHistory();
 
@@ -617,6 +789,7 @@ class FreshGardenChatbot {
         </div>
         <div class="chatbot-msg-bubble">
           ${this.formatMarkdown(text)}
+          ${this.renderPolicyExtras(options)}
           <span class="chatbot-msg-time">${timeStr}</span>
         </div>
       </div>
@@ -624,6 +797,7 @@ class FreshGardenChatbot {
 
     this.bodyEl.insertAdjacentHTML('beforeend', msgHtml);
     this.scrollToBottom();
+    return msgObj;
   }
 
   showTypingIndicator() {
@@ -672,6 +846,7 @@ class FreshGardenChatbot {
             </div>
             <div class="chatbot-msg-bubble">
               ${this.formatMarkdown(msg.text)}
+              ${this.renderPolicyExtras(msg)}
               <span class="chatbot-msg-time">${msg.time}</span>
             </div>
           </div>
@@ -685,6 +860,7 @@ class FreshGardenChatbot {
             </div>
             <div class="chatbot-msg-bubble">
               ${this.formatMarkdown(msg.text)}
+              ${this.renderPolicyExtras(msg)}
               <span class="chatbot-msg-time">${msg.time}</span>
             </div>
           </div>
