@@ -566,8 +566,8 @@ exports.getMyOrders = async (req, res) => {
           dh.TongTien,
           dh.TT_GiaoHang,
           dh.HT_ThanhToan,
-          dh.ThoiGianDat,
-          dh.NgayNhanHang,
+          CONVERT(char(10), dh.ThoiGianDat, 23) AS ThoiGianDat,
+          CONVERT(char(10), dh.NgayNhanHang, 23) AS NgayNhanHang,
           dh.KhungGioNhan,
           MAX(CASE WHEN dh.TT_GiaoHang = N'Đang xử lý' AND DATEADD(MINUTE, 2, dh.ThoiGianDat) > SYSDATETIME()
             THEN DATEDIFF(SECOND, SYSDATETIME(), DATEADD(MINUTE, 2, dh.ThoiGianDat)) ELSE 0 END) AS SoGiayHuyConLai,

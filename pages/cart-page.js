@@ -3,6 +3,15 @@ const CART_API_ORIGIN = window.location.origin;
 const CART_STORAGE_KEY = 'banhfg_cart';
 const CART_PREFERENCES_KEY = 'fg_cart_checkout_preferences';
 const CART_FALLBACK_IMAGE = '../assets/banner_banh_kem.jpg';
+const CART_DELIVERY_ASAP = 'Càng sớm càng tốt';
+const CART_DELIVERY_SLOTS = [
+  CART_DELIVERY_ASAP,
+  '08:00 – 10:00',
+  '10:00 – 12:00',
+  '12:00 – 14:00',
+  '14:00 – 17:00',
+  '17:00 – 20:00',
+];
 const cartPageRoot = document.getElementById('cart-page-root');
 const cartStockCache = new Map();
 const cartStockCheckTimers = new Map();
@@ -55,10 +64,41 @@ function readCartPreferences() {
   catch { return {}; }
 }
 
-function localDateValue() {
+function localDateValue(date = new Date()) {
+  const localDate = new Date(date);
+  localDate.setMinutes(localDate.getMinutes() - localDate.getTimezoneOffset());
+  return localDate.toISOString().slice(0, 10);
+}
+
+function isCartDeliverySelectionValid(dateValue, slotValue, now = new Date()) {
+  const today = localDateValue(now);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || dateValue < today) return false;
+  if (!CART_DELIVERY_SLOTS.includes(slotValue)) return false;
+  if (dateValue > today || slotValue === CART_DELIVERY_ASAP) return true;
+
+  const slotStart = slotValue.match(/^(\d{2}):(\d{2})/);
+  if (!slotStart) return false;
+  const startsAt = new Date(`${dateValue}T${slotStart[1]}:${slotStart[2]}:00`);
+  return !Number.isNaN(startsAt.getTime()) && startsAt > now;
+}
+
+function refreshCartDeliveryOptions() {
+  const dateInput = cartPageRoot?.querySelector('#cart-delivery-date');
+  const slotSelect = cartPageRoot?.querySelector('#cart-delivery-slot');
+  if (!dateInput || !slotSelect) return false;
+
   const now = new Date();
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  return now.toISOString().slice(0, 10);
+  const today = localDateValue(now);
+  const dateWasExpired = dateInput.value < today;
+  dateInput.min = today;
+  if (dateWasExpired) dateInput.value = today;
+
+  const selectedSlotWasExpired = !isCartDeliverySelectionValid(dateInput.value, slotSelect.value, now);
+  [...slotSelect.options].forEach((option) => {
+    option.disabled = !isCartDeliverySelectionValid(dateInput.value, option.value, now);
+  });
+  if (selectedSlotWasExpired) slotSelect.value = CART_DELIVERY_ASAP;
+  return dateWasExpired || selectedSlotWasExpired;
 }
 
 function cartImageUrl(value, index = 0) {
@@ -136,9 +176,12 @@ function renderCartPage() {
   }
 
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const today = localDateValue();
+  const now = new Date();
+  const today = localDateValue(now);
   const deliveryDate = prefs.deliveryDate && prefs.deliveryDate >= today ? prefs.deliveryDate : today;
-  const deliverySlot = prefs.deliverySlot || 'Càng sớm càng tốt';
+  const deliverySlot = isCartDeliverySelectionValid(deliveryDate, prefs.deliverySlot, now)
+    ? prefs.deliverySlot
+    : CART_DELIVERY_ASAP;
   const itemMarkup = items.map((item) => {
     const productHref = `product.html?id=${encodeURIComponent(item.id)}`;
     const image = escapeCartHtml(cartImageUrl(item.image, Number(item.id) || 0));
@@ -197,7 +240,7 @@ function renderCartPage() {
         <label class="cart-summary-field" for="cart-delivery-slot">
           <span>Thời gian nhận hàng</span>
           <select id="cart-delivery-slot">
-            ${['Càng sớm càng tốt', '08:00 – 10:00', '10:00 – 12:00', '12:00 – 14:00', '14:00 – 17:00', '17:00 – 20:00'].map((slot) => `<option value="${slot}" ${deliverySlot === slot ? 'selected' : ''}>${slot}</option>`).join('')}
+            ${CART_DELIVERY_SLOTS.map((slot) => `<option value="${slot}" ${deliverySlot === slot ? 'selected' : ''} ${isCartDeliverySelectionValid(deliveryDate, slot, now) ? '' : 'disabled'}>${slot}</option>`).join('')}
           </select>
         </label>
         <label class="cart-invoice-toggle" for="cart-invoice-check">
@@ -557,6 +600,12 @@ if (cartPageRoot) {
         window.alert('Vui lòng đăng nhập trước khi thanh toán');
         return;
       }
+      if (refreshCartDeliveryOptions()) {
+        saveCartPreferencesFromForm();
+        showPageToast('Khung giờ nhận đã qua hoặc ngày nhận không còn hợp lệ. Vui lòng kiểm tra lại lịch nhận hàng.');
+        cartPageRoot.querySelector('#cart-delivery-slot')?.focus();
+        return;
+      }
       saveCartPreferencesFromForm();
       if (readCartItems().length && await refreshCartInventory()) location.href = '../index.html?cart=1&checkout=1';
     }
@@ -565,11 +614,13 @@ if (cartPageRoot) {
   cartPageRoot.addEventListener('input', (event) => {
     const quantityInput = event.target.closest('[data-cart-quantity]');
     if (quantityInput) scheduleCartStockCheck(quantityInput);
+    if (event.target.id === 'cart-delivery-date') refreshCartDeliveryOptions();
     saveCartPreferencesFromForm();
   });
   cartPageRoot.addEventListener('change', (event) => {
     const quantityInput = event.target.closest('[data-cart-quantity]');
     if (quantityInput) void changeCartQuantity(quantityInput.dataset.cartQuantity, quantityInput.value, quantityInput);
+    if (event.target.id === 'cart-delivery-date') refreshCartDeliveryOptions();
     saveCartPreferencesFromForm();
   });
   void hydrateLegacyCartImages();

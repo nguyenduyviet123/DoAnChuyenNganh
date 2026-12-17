@@ -53,6 +53,29 @@ function formatOrderDate(value) {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('vi-VN');
 }
 
+const ORDER_DELIVERY_SLOTS = new Set([
+  'Càng sớm càng tốt',
+  '08:00 – 10:00',
+  '10:00 – 12:00',
+  '12:00 – 14:00',
+  '14:00 – 17:00',
+  '17:00 – 20:00',
+]);
+
+function isOrderDeliveryScheduleValid(dateValue, slotValue, now = new Date()) {
+  const today = new Date(now);
+  today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+  const todayValue = today.toISOString().slice(0, 10);
+  if (typeof dateValue !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || dateValue < todayValue) return false;
+  if (!ORDER_DELIVERY_SLOTS.has(slotValue)) return false;
+  if (dateValue > todayValue || slotValue === 'Càng sớm càng tốt') return true;
+
+  const slotStart = String(slotValue || '').match(/^(\d{2}):(\d{2})/);
+  if (!slotStart) return false;
+  const startsAt = new Date(`${dateValue}T${slotStart[1]}:${slotStart[2]}:00`);
+  return !Number.isNaN(startsAt.getTime()) && startsAt > now;
+}
+
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;',
@@ -1699,6 +1722,14 @@ const Orders = {
       showToast('Vui lòng điền đầy đủ họ tên, số điện thoại và địa chỉ giao hàng');
       this.setCheckoutStep(1);
       (missingField || document.getElementById('co-address-line'))?.focus();
+      return;
+    }
+
+    if (cartPreferences.deliveryDate && !isOrderDeliveryScheduleValid(
+      cartPreferences.deliveryDate,
+      cartPreferences.deliverySlot,
+    )) {
+      showToast('Khung giờ nhận đã qua. Vui lòng quay lại giỏ hàng để chọn ngày và giờ nhận khác.');
       return;
     }
 
