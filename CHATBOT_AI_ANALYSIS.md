@@ -10,12 +10,15 @@ Luồng tổng quát:
 
 ```text
 index.html + chatbot.js
-  ├─ câu hỏi tự do ──POST /api/chat──> routes/chat.js
-  │                                      └─ chatController.js
-  │                                           ├─ FAQ cố định hoặc aiService.js
-  │                                           │    ├─ SQL Server: sản phẩm/giá/tồn kho
-  │                                           │    └─ Gemini: sinh câu trả lời
-  │                                           └─ lưu lịch sử nếu đã đăng nhập
+  ├─ 5 FAQ backend / câu hỏi tự do ──POST /api/chat──> routes/chat.js
+  │                                                      └─ chatController.js
+  │                                                           ├─ FAQ cố định hoặc aiService.js
+  │                                                           │    ├─ SQL Server: sản phẩm/giá/tồn kho
+  │                                                           │    └─ Gemini: sinh câu trả lời
+  │                                                           └─ lưu lịch sử nếu đã đăng nhập
+  ├─ "Chính sách của cửa hàng?" hoặc câu hỏi chính sách
+  │    └─ xử lý tại chatbot.js, hiển thị 5 lựa chọn chính sách
+  │         └─ lưu preset qua /api/chat/preset nếu đã đăng nhập
   └─ hiển thị câu trả lời, lưu bản tạm vào sessionStorage
 ```
 
@@ -49,13 +52,13 @@ const CHATBOT_CONFIG = {
 };
 ```
 
-Vì `isLiveApi` là `true`, câu hỏi tự do đi qua backend. `getLocalMockResponse()` và `mockTypingDelay` vẫn nằm trong file nhưng không phải đường trả lời thông thường khi cấu hình này giữ nguyên. `FAQ_KNOWLEDGE_BASE` cung cấp nội dung/câu hỏi hiển thị ban đầu; khi người dùng bấm FAQ, trình duyệt gửi `faqId` để backend xử lý. Trường `answer` trong FAQ phía trình duyệt không phải câu trả lời được dùng trong luồng click hiện tại.
+Vì `isLiveApi` là `true`, câu hỏi tự do đi qua backend. `getLocalMockResponse()` và `mockTypingDelay` vẫn nằm trong file nhưng không phải đường trả lời thông thường khi cấu hình này giữ nguyên. Năm mục trong `FAQ_KNOWLEDGE_BASE` là FAQ gửi `faqId` để backend xử lý; `POLICY_MENU_FAQ` là nút riêng có tiêu đề `Chính sách của cửa hàng?`, đi vào xử lý chính sách phía frontend. Trường `answer` trong FAQ phía trình duyệt không phải câu trả lời được dùng trong luồng click hiện tại.
 
 ### 3.2 Khởi tạo widget và sự kiện
 
 `FreshGardenChatbot` lấy các phần tử theo ID từ HTML, gắn sự kiện cho nút mở/đóng, gửi tin, phím Enter và Escape. Khi mở, chat focus ô nhập và cuộn xuống cuối; khi bot đang phản hồi thì nút gửi bị khóa. Gửi câu hỏi dài hơn 500 ký tự sẽ bị chặn cả ở giao diện lẫn backend.
 
-Phương thức `renderWelcomeScreen()` tạo lời chào và năm nút FAQ. `handleFaqClick()` điền câu hỏi vào ô nhập rồi gọi `handleUserSubmit(faqId)`. Câu hỏi gõ tự do đi cùng đường gửi nhưng không có `faqId`.
+Phương thức `renderWelcomeScreen()` tạo lời chào và sáu nút lựa chọn: năm FAQ do backend nhận diện và nút `Chính sách của cửa hàng?`. Năm FAQ thông thường gọi `handleUserSubmit(faqId)` để backend trả lời. Nút chính sách gọi `handleUserSubmit()` không kèm `faqId`, nên được `handlePolicyQuestion()` xử lý ngay trong `chatbot.js` và hiển thị năm chủ đề chính sách. Câu hỏi chính sách gõ tự do cũng được xử lý tại đây trước khi gọi API chat.
 
 ### 3.3 Gửi request
 
@@ -64,7 +67,7 @@ Phần cốt lõi trong `queryBackendApi()` có dạng:
 ```js
 const payload = {
   message,
-  history: this.history.slice(0, -1).slice(-6).map(({ sender, text }) => ({ sender, text })),
+  history: this.history.slice(0, -1).slice(-20).map(({ sender, text }) => ({ sender, text })),
 };
 if (faqId) payload.faqId = faqId;
 
@@ -76,7 +79,7 @@ const res = await fetch('/api/chat', {
 });
 ```
 
-`slice(0, -1)` loại tin nhắn người dùng vừa thêm khỏi lịch sử gửi lên; `slice(-6)` chỉ giữ tối đa sáu mục gần nhất. Payload thực tế gửi `sender`/`text`, không gửi `time`. Mã frontend cũng tạo `fg_chat_session_id`, nhưng request chat hiện tại không đưa `sessionId` này lên backend; định danh phiên SQL do backend tự quản lý.
+`slice(0, -1)` loại tin nhắn người dùng vừa thêm khỏi lịch sử gửi lên; `slice(-20)` giữ tối đa 20 tin nhắn trước đó (thường tương đương 10 lượt hỏi–đáp). Payload thực tế gửi `sender`/`text`, không gửi `time`. Mã frontend cũng tạo `fg_chat_session_id`, nhưng request chat hiện tại không đưa `sessionId` này lên backend; định danh phiên SQL do backend tự quản lý. Lựa chọn chính sách không gửi `POST /api/chat`; nó được xử lý cục bộ và chỉ gọi `POST /api/chat/preset` để lưu nếu người dùng đã đăng nhập.
 
 Frontend hiển thị chỉ báo đang gõ, gửi JSON, đọc `data.reply` từ phản hồi. Lỗi HTTP/mạng được bắt ở `handleUserSubmit()` và hiển thị câu báo trợ lý bận.
 
@@ -112,6 +115,8 @@ Rate limiter trong `chat.js` giới hạn 20 request mỗi IP trong một cửa 
 4. Nếu bước tạo câu trả lời ném lỗi, gọi `getLocalFallbackReply()`; nếu fallback không có giá trị thì dùng thông báo lỗi AI.
 5. Nếu không có `req.user.maKhachHang`, trả câu trả lời mà không ghi lịch sử SQL. Nếu đã đăng nhập, ghi cặp câu hỏi/câu trả lời bằng transaction.
 
+Năm ID ở bước 2 là các FAQ backend (menu, giá, khuyến mãi, giao hàng và đặt bánh theo yêu cầu). Nút `Chính sách của cửa hàng?` và câu hỏi chính sách được giao diện bắt trước khi gọi endpoint này; `handlePolicyQuestion()` hiển thị các lựa chọn/chủ đề từ `POLICY_TOPICS`. Nếu đã đăng nhập, lượt chính sách được lưu riêng qua `POST /api/chat/preset`.
+
 Việc ghi lịch sử dùng `PHIEN_CHAT` và `TIN_NHAN_CHAT`. Backend tìm phiên đang hoạt động của khách; nếu chưa có thì tạo phiên. Hai tin nhắn được ghi trong transaction rồi commit. Nếu không lưu được, API trả 503 dù phần trả lời AI có thể đã được tạo.
 
 `GET /history` truy vấn các tin nhắn thuộc khách hàng JWT hiện tại. Frontend sau đó chỉ giữ phiên có `MaPhien` cuối cùng để hiển thị.
@@ -134,7 +139,7 @@ Tồn kho một sản phẩm được trả trực tiếp từ dữ liệu SQL �
 
 ### 6.4 Lọc thông tin riêng tư và lịch sử
 
-Trước khi tạo prompt, `removeCustomerDetails()` thay email, số điện thoại, một số mẫu địa chỉ, tên và mã đơn bằng nhãn ẩn; sau đó giới hạn chuỗi ở 500 ký tự. `sanitizeConversationHistory()` chỉ nhận `sender` là `user`/`bot`, lấy tối đa sáu mục, lọc nội dung tương tự và giới hạn từng mục 400 ký tự. Prompt gửi Gemini gồm lịch sử đã lọc, câu hỏi đã lọc và phần dữ liệu sản phẩm liên quan.
+Trước khi tạo prompt, `removeCustomerDetails()` thay email, số điện thoại, một số mẫu địa chỉ, tên và mã đơn bằng nhãn ẩn; sau đó giới hạn mỗi chuỗi ở 500 ký tự. `sanitizeConversationHistory()` chỉ nhận `sender` là `user`/`bot`, lấy tối đa 20 mục gần nhất và lọc nội dung tương tự. Prompt gửi Gemini gồm lịch sử đã lọc, câu hỏi đã lọc và phần dữ liệu sản phẩm liên quan. Số tin thực tế gửi không vượt quá 20 vì frontend cũng đã giới hạn lịch sử ở mức này.
 
 Đây là lọc dựa trên biểu thức mẫu, không thể bảo đảm nhận ra mọi cách viết thông tin định danh. Dữ liệu hội thoại gốc của người dùng đăng nhập vẫn được lưu trong SQL theo chức năng lịch sử; phần lọc chỉ áp dụng cho ngữ cảnh chuyển sang dịch vụ AI.
 
@@ -156,7 +161,7 @@ Năm FAQ backend nhận diện là menu, giá bánh kem, khuyến mãi, giao hà
 | Giao hàng | Chuỗi kịch bản cố định trong `aiService.js`. |
 | Đặt bánh theo yêu cầu | Chuỗi kịch bản cố định trong `aiService.js`. |
 
-Do đó, giá và menu FAQ có liên hệ dữ liệu hiện có; khuyến mãi/giao hàng/dịch vụ đặt riêng không được truy vấn từ bảng chương trình hay bảng chính sách trong luồng này. FAQ `answer` ở frontend và `getLocalMockResponse()` cũng chứa các câu kịch bản dự phòng khác nhau, nhưng với `isLiveApi: true` chúng không phải tuyến trả lời trực tiếp thông thường.
+Do đó, giá và menu FAQ có liên hệ dữ liệu hiện có; khuyến mãi/giao hàng/dịch vụ đặt riêng không được truy vấn từ bảng chương trình hay bảng chính sách trong luồng này. Nút chính sách trên màn hình là luồng riêng phía frontend, sử dụng câu trả lời và lựa chọn được khai báo trong `POLICY_TOPICS`, không thuộc năm `faqId` backend. FAQ `answer` ở frontend và `getLocalMockResponse()` cũng chứa các câu kịch bản dự phòng khác nhau, nhưng với `isLiveApi: true` chúng không phải tuyến trả lời trực tiếp thông thường.
 
 ## 8. Fallback và các trường hợp lỗi
 
@@ -185,7 +190,7 @@ Fallback là câu trả lời mẫu theo từ khóa, không xác thực giá/t�
 
 ### Ví dụ A: người dùng hỏi giá một bánh cụ thể
 
-1. Trình duyệt ghi bubble câu hỏi, chọn tối đa sáu mục lịch sử trước đó và `POST /api/chat`.
+1. Trình duyệt ghi bubble câu hỏi, chọn tối đa 20 tin nhắn trước đó và `POST /api/chat`.
 2. `chatController.sendMessage()` xác thực độ dài, không khớp FAQ thì gọi `generateBotReply()`.
 3. `aiService` ẩn thông tin cá nhân, đọc dữ liệu sản phẩm SQL (cache hoặc refresh tùy câu hỏi), xếp hạng sản phẩm khớp tên/danh mục/mô tả.
 4. Nếu dữ liệu liên quan có giá, prompt đưa giá đó cho Gemini; Gemini soạn câu trả lời theo hướng dẫn không tự bịa.
@@ -207,7 +212,7 @@ Fallback là câu trả lời mẫu theo từ khóa, không xác thực giá/t�
 
 ## 11. Kết luận
 
-ChatBot hiện có kiến trúc frontend/backend tương đối rõ: widget xử lý tương tác, Express bảo vệ endpoint và điều phối, dịch vụ AI làm truy xuất SQL + gọi Gemini, controller quản lý câu trả lời và lịch sử. Chức năng dữ liệu động rõ nhất là tư vấn sản phẩm/giá/tồn kho dựa trên SQL. FAQ chính sách và dự phòng vẫn dựa vào văn bản cố định. Khi đánh giá độ đúng của một câu trả lời, cần biết nó thuộc nhánh Gemini có ngữ cảnh SQL, FAQ cố định hay local fallback.
+ChatBot hiện có kiến trúc frontend/backend tương đối rõ: widget xử lý tương tác, Express bảo vệ endpoint và điều phối, dịch vụ AI làm truy xuất SQL + gọi Gemini, controller quản lý câu trả lời và lịch sử. Chức năng dữ liệu động rõ nhất là tư vấn sản phẩm/giá/tồn kho dựa trên SQL. Nút chính sách và câu hỏi khớp chính sách được xử lý bằng nội dung cố định ở frontend; các FAQ khác dùng nhánh FAQ backend, Gemini hoặc fallback tùy loại câu hỏi và tình trạng dịch vụ. Khi đánh giá độ đúng của một câu trả lời, cần xác định đúng nhánh xử lý đó.
 
 ## 12. Các cập nhật gần đây về chatbot
 
@@ -239,7 +244,7 @@ Cách nhớ ngắn: **giao diện nhận câu hỏi → API kiểm tra và đi�
 
 ### 13.2 Điều gì xảy ra khi khách gửi một tin?
 
-1. `chatbot.js` thêm câu khách vào giao diện và gửi `message`, tối đa sáu mục lịch sử gần nhất, và `faqId` nếu khách bấm câu hỏi gợi ý. Nếu có token đăng nhập, token được gửi trong header `Authorization`.
+1. `chatbot.js` thêm câu khách vào giao diện và gửi `message` cùng tối đa 20 tin nhắn lịch sử trước đó. Nếu khách bấm một trong năm FAQ backend, request có thêm `faqId`. Riêng nút `Chính sách của cửa hàng?` và các câu hỏi chính sách được xử lý trước ở trình duyệt, hiển thị năm lựa chọn chính sách, rồi lưu qua `/api/chat/preset` khi có đăng nhập. Nếu có token đăng nhập, token được gửi trong header `Authorization`.
 2. `chatRateLimiter` giới hạn tối đa 20 request mỗi IP trong một cửa sổ 60 giây. Đây là giới hạn trong bộ nhớ của một tiến trình Node.
 3. `optionalAuth` cho phép cả khách chưa đăng nhập gửi câu hỏi. Token hợp lệ giúp backend nhận diện tài khoản; không có token thì vẫn tiếp tục như khách vãng lai.
 4. `sendMessage()` từ chối câu rỗng hoặc dài hơn 500 ký tự. Nếu câu khớp FAQ đã biết, backend dùng nhánh FAQ. Nếu không, backend gọi `generateBotReply()`.
@@ -272,7 +277,7 @@ Không có tin nhắn mới đủ 30 phút
 ### 13.5 Ba câu hỏi thường gặp khi trình bày
 
 **“Chatbot có phải lúc nào cũng dùng AI không?”**  
-Không. Năm nhóm FAQ đã biết có thể trả lời theo hàm riêng; một số FAQ lấy menu/giá từ SQL, còn nội dung khuyến mãi/giao hàng/đặt bánh trong code là văn bản cố định. Câu hỏi tự do mới thường đi qua dịch vụ Gemini. Khi AI lỗi, hệ thống có thể dùng fallback.
+Không. Năm FAQ backend đã biết có thể trả lời theo hàm riêng; một số FAQ lấy menu/giá từ SQL, còn nội dung khuyến mãi/giao hàng/đặt bánh trong code là văn bản cố định. Chính sách được xử lý riêng ở frontend bằng các chủ đề cố định. Câu hỏi tự do mới thường đi qua dịch vụ Gemini. Khi AI lỗi, hệ thống có thể dùng fallback.
 
 **“Khách có được lưu lịch sử không?”**  
 Khách vãng lai vẫn chat được nhưng không lưu lịch sử vào SQL. Tài khoản đăng nhập được lưu lịch sử trong `PHIEN_CHAT` và `TIN_NHAN_CHAT`; endpoint xem lịch sử yêu cầu JWT. Trình duyệt còn giữ bản tạm trong `sessionStorage` của tab.
