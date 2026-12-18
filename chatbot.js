@@ -109,6 +109,10 @@ const FAQ_KNOWLEDGE_BASE = [
       '👉 Bạn vui lòng liên hệ Hotline **1900 2075** hoặc nhắn tin Zalo để chuyên viên gửi mẫu thiết kế riêng nhé!',
   },
 ];
+const POLICY_MENU_FAQ = {
+  id: 'faq-policy',
+  question: 'Chính sách của cửa hàng?',
+};
 
 /* ============================================================
    3. BỘ SUY LUẬN TỰ NHIÊN (LOCAL NLP ENGINE - MOCK AI)
@@ -457,7 +461,7 @@ class FreshGardenChatbot {
 
     // 2. Khung "Các câu hỏi thường gặp" theo đúng wireframe phác thảo
     let faqButtonsHtml = '';
-    FAQ_KNOWLEDGE_BASE.forEach((faq) => {
+    [...FAQ_KNOWLEDGE_BASE, POLICY_MENU_FAQ].forEach((faq) => {
       faqButtonsHtml += `
         <button class="chatbot-faq-btn" data-faq-id="${faq.id}">
           <span class="faq-text">${faq.question}</span>
@@ -570,9 +574,15 @@ class FreshGardenChatbot {
 
   /* ---- Xử lý khi click vào câu hỏi thường gặp ---- */
   handleFaqClick(faqId) {
-    const item = FAQ_KNOWLEDGE_BASE.find((f) => f.id === faqId);
+    const item = faqId === POLICY_MENU_FAQ.id
+      ? POLICY_MENU_FAQ
+      : FAQ_KNOWLEDGE_BASE.find((f) => f.id === faqId);
     if (!item) return;
     if (this.inputEl) this.inputEl.value = item.question;
+    if (faqId === POLICY_MENU_FAQ.id) {
+      this.handleUserSubmit();
+      return;
+    }
     // Backend trả lời theo FAQ đã cấu hình và lưu cùng cách với câu trả lời AI.
     this.handleUserSubmit(item.id);
   }
